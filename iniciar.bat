@@ -42,13 +42,10 @@ start "UES-API-Nodo-3-3003" /min cmd /c "cd /d "%~dp0backend" && set NODE_ID=nod
 timeout /t 2 /nobreak >nul
 
 echo [5/5] Iniciando Balanceador Nginx en Puerto 8080...
-where nginx >nul 2>&1
-if %errorlevel%==0 (
-    if not exist "nginx\logs" mkdir "nginx\logs"
-    if not exist "nginx	emp" mkdir "nginx	emp"
-    start "UES-Nginx-Balanceador-8080" /min nginx -p "%~dp0nginx" -c "%~dp0nginx
-ginx-windows.conf"
-    echo [OK] Nginx iniciado en http://localhost:8080 y http://10.77.6.60:8080
+if not exist "nginx\logs" mkdir "nginx\logs"
+if not exist "nginx\temp" mkdir "nginx\temp"
+start "UES-Nginx-Balanceador-8080" /min "%~dp0nginx\nginx.exe" -p "%~dp0nginx" -c "%~dp0nginx\nginx-windows.conf"
+echo [OK] Nginx iniciado en http://localhost:8080 y http://10.77.6.60:8080
 ) else (
     echo [AVISO] No se encontro nginx.exe en el PATH de Windows.
     echo         Si tienes nginx.exe en C:

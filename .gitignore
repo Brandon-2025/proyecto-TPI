@@ -8,3 +8,12 @@ venv/
 __pycache__/
 *.pyc
 reportes/
+nginx/*.exe
+nginx/logs/
+nginx/temp/
+nginx/contrib/
+nginx/docs/
+nginx/html/
+nginx/.hgtags
+nginx/certs/
+nginx/conf/
