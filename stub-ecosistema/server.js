@@ -5,6 +5,8 @@ const { generateKeyPair, exportJWK, SignJWT } = require('jose');
 const app = express();
 app.use(express.json());
 
+const ISSUER_URL = process.env.IDP_ISSUER_URL || 'http://127.0.0.1:4000';
+
 let privateKey;
 let publicJwk;
 
@@ -99,9 +101,9 @@ app.post('/__control/config', (req, res) => {
 
 app.get('/.well-known/openid-configuration', (_req, res) => {
   res.json({
-    issuer: 'http://stub-ecosistema:4000',
-    jwks_uri: 'http://stub-ecosistema:4000/.well-known/jwks.json',
-    token_endpoint: 'http://stub-ecosistema:4000/token'
+    issuer: ISSUER_URL,
+    jwks_uri: `${ISSUER_URL}/.well-known/jwks.json`,
+    token_endpoint: `${ISSUER_URL}/token`
   });
 });
 
@@ -115,7 +117,7 @@ app.post('/token', async (req, res) => {
   if (grant_type === 'client_credentials') {
     const token = await new SignJWT({ scope: scope || 'proceso-grado:read', client_id: req.body.client_id || 'm2m-client' })
       .setProtectedHeader({ alg: 'RS256', kid: 'ues-stub-key-1' })
-      .setIssuer('http://stub-ecosistema:4000')
+      .setIssuer(ISSUER_URL)
       .setAudience('proceso-grado-api')
       .setJti(crypto.randomUUID())
       .setIssuedAt()
@@ -142,7 +144,7 @@ app.post('/token', async (req, res) => {
     escuelaId: user.escuelaId
   })
     .setProtectedHeader({ alg: 'RS256', kid: 'ues-stub-key-1' })
-    .setIssuer('http://stub-ecosistema:4000')
+    .setIssuer(ISSUER_URL)
     .setAudience('proceso-grado-api')
     .setJti(crypto.randomUUID())
     .setIssuedAt(now)
@@ -225,6 +227,6 @@ app.get('/api/v1/escuelas/:escuelaId/docentes-elegibles', async (req, res) => {
   publicJwk.use = 'sig';
 
   app.listen(4000, () => {
-    console.log('Stub Ecosistema UES (INT-01..INT-06) activo en puerto 4000');
+    console.log(`Stub Ecosistema UES (INT-01..INT-06) activo en puerto 4000 (issuer: ${ISSUER_URL})`);
   });
 })();
