@@ -15,7 +15,7 @@ export const options = {
   },
 };
 
-const BASE_URL = __ENV.BASE_URL || 'http://10.77.6.60:8080';
+const BASE_URL = __ENV.BASE_URL || 'http://10.77.6.65:8080';
 
 export default function () {
   const resHealth = http.get(`${BASE_URL}/api/v1/health`);
