@@ -72,25 +72,18 @@ services:
       COLECTURIA_API_URL: ${COLECTURIA_API_URL}
       BIBLIOTECA_API_URL: ${BIBLIOTECA_API_URL}
       CARGA_API_URL: ${CARGA_API_URL}
+      CARGA_API_TOKEN: ${CARGA_API_TOKEN}
+      CARGA_CICLO_ACTIVO: ${CARGA_CICLO_ACTIVO}
       COLECTURIA_API_KEY: ${COLECTURIA_API_KEY}
       BIBLIOTECA_API_KEY: ${BIBLIOTECA_API_KEY}
       EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN}
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/carga-g08.crt
     ports:
       - "3001:3001"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      stub-ecosistema:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
+    volumes:
+      - ./certs/carga-g08.crt:/etc/ssl/certs/carga-g08.crt:ro
 
   api-2:
     build: ./backend
@@ -117,25 +110,18 @@ services:
       COLECTURIA_API_URL: ${COLECTURIA_API_URL}
       BIBLIOTECA_API_URL: ${BIBLIOTECA_API_URL}
       CARGA_API_URL: ${CARGA_API_URL}
+      CARGA_API_TOKEN: ${CARGA_API_TOKEN}
+      CARGA_CICLO_ACTIVO: ${CARGA_CICLO_ACTIVO}
       COLECTURIA_API_KEY: ${COLECTURIA_API_KEY}
       BIBLIOTECA_API_KEY: ${BIBLIOTECA_API_KEY}
       EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN}
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/carga-g08.crt
     ports:
       - "3002:3002"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      stub-ecosistema:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/api/v1/health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
+    volumes:
+      - ./certs/carga-g08.crt:/etc/ssl/certs/carga-g08.crt:ro
 
   api-3:
     build: ./backend
@@ -162,25 +148,18 @@ services:
       COLECTURIA_API_URL: ${COLECTURIA_API_URL}
       BIBLIOTECA_API_URL: ${BIBLIOTECA_API_URL}
       CARGA_API_URL: ${CARGA_API_URL}
+      CARGA_API_TOKEN: ${CARGA_API_TOKEN}
+      CARGA_CICLO_ACTIVO: ${CARGA_CICLO_ACTIVO}
       COLECTURIA_API_KEY: ${COLECTURIA_API_KEY}
       BIBLIOTECA_API_KEY: ${BIBLIOTECA_API_KEY}
       EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN}
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/carga-g08.crt
     ports:
       - "3003:3003"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      stub-ecosistema:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3003/api/v1/health || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
+    volumes:
+      - ./certs/carga-g08.crt:/etc/ssl/certs/carga-g08.crt:ro
 
   frontend:
     build: ./frontend

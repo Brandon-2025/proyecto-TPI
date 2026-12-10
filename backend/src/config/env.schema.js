@@ -32,11 +32,23 @@ const EnvSchema = z.object({
 
   COLECTURIA_API_KEY: z.string().min(1),
   BIBLIOTECA_API_KEY: z.string().min(1),
+  CARGA_API_TOKEN: z.string().optional().default(''),
+  CARGA_CICLO_ACTIVO: z.string().min(1).default('01-2026'),
   EXTERNAL_TIMEOUT_MS: z.coerce.number().int().min(1000).max(15000).default(5000),
 
   CORS_ALLOWED_ORIGINS: z.string().min(1),
   API_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(10).max(1000).default(60),
 }).superRefine((env, ctx) => {
+  if (env.EXTERNAL_APIS_MODE === 'REAL') {
+    if (!env.CARGA_API_TOKEN || !env.CARGA_API_TOKEN.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CARGA_API_TOKEN'],
+        message: 'CARGA_API_TOKEN es requerido cuando EXTERNAL_APIS_MODE=REAL.'
+      });
+    }
+  }
+
   if (env.APP_ENV_MODE === 'INTERNET') {
     if (env.EXTERNAL_APIS_MODE !== 'REAL') {
       ctx.addIssue({

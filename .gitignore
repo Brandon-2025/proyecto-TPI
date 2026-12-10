@@ -17,3 +17,4 @@ nginx/html/
 nginx/.hgtags
 nginx/certs/
 nginx/conf/
+certs/*.crt
