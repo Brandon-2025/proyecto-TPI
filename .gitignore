@@ -18,3 +18,4 @@ nginx/.hgtags
 nginx/certs/
 nginx/conf/
 certs/*.crt
+ssl/seminario.key
