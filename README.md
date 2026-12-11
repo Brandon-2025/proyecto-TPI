@@ -127,8 +127,26 @@ IDP_JWKS_URL=http://10.77.X.Y:PUERTO/.well-known/jwks.json
 # Servicios externos consumidos por Procesos de Grado
 REGISTRO_API_URL=http://10.77.X.Y:PUERTO
 COLECTURIA_API_URL=http://10.77.X.Y:PUERTO
+BIBLIOTECA_API_URL=http://10.77.X.Y:PUERTO
 
+# Carga Académica (Grupo 08)
+EXTERNAL_APIS_MODE=REAL
+CARGA_API_URL=https://10.77.8.10:9443
+CARGA_API_TOKEN=<token_M2M_entregado_por_el_grupo_08>
+CARGA_CICLO_ACTIVO=01-2026
+EXTERNAL_TIMEOUT_MS=5000
 ```
+
+Para Carga Académica, `CARGA_API_URL` debe apuntar a la raíz del servicio o a
+`/api/v1/integraciones`; el adaptador usa estos recursos del Grupo 08:
+
+* `GET /api/v1/integraciones/oferta-academica/{cicloId}`
+* `GET /api/v1/integraciones/docentes/{carnet}/carga?ciclo_id={cicloId}`
+
+El servicio debe aceptar el token Bearer configurado en `CARGA_API_TOKEN`, escuchar
+en `0.0.0.0:<puerto>`, permitir el acceso desde la red VPN y tener un certificado
+válido para la IP o el nombre utilizado en `CARGA_API_URL`. Cuando el entorno usa
+Docker, el certificado de Grupo 08 debe estar en `certs/carga-g08.crt`.
 
 Tras modificar el `.env`, reiniciar el entorno local ejecutando `detener.bat` seguido de `iniciar.bat`.
 

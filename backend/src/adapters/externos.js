@@ -137,6 +137,12 @@ function createExternosAdapter(config) {
       const resultado = respuestasCarga.map((resp, index) => {
         const d = resp.data || {};
         const totalHoras = Number(d.total_horas_aprobadas);
+        if (!Number.isFinite(totalHoras)) {
+          throw new AppError(503, 'ERR_SERVICIO_EXTERNO_NO_DISPONIBLE', 'Respuesta inválida de Carga Académica.', {
+            servicio: 'CARGA_ACADEMICA',
+            causa: 'CONTRATO_INVALIDO'
+          });
+        }
         return {
           codigo: d.carnet_empleado || carnetsUnicos[index],
           horasClase: totalHoras
@@ -145,7 +151,7 @@ function createExternosAdapter(config) {
 
       return maxHoras === undefined
         ? resultado
-        : resultado.filter((d) => d.horasClase <= maxHoras);
+        : resultado.filter((d) => d.horasClase < maxHoras);
     } catch (err) {
       throw mapExternalError('Carga Académica (INT-04/INT-05)', err);
     }
