@@ -195,11 +195,12 @@ Aplica la migración aditiva con una cuenta de migración antes de iniciar el lo
 
 ```powershell
 docker compose exec -T postgres psql -U migrador -d proceso_grado -v ON_ERROR_STOP=1 -f /migrations/20261210_campus_identity_links.sql
+docker compose exec -T postgres psql -U migrador -d proceso_grado -v ON_ERROR_STOP=1 -f /migrations/20261211_verified_docente_identity_link.sql
 ```
 
-La relación `campus_identity_links` vincula `(issuer, subject)` a `usuarios.id`; la aplicación solo tiene permiso de lectura. Una persona autorizada debe confirmar la identidad local y ejecutar el `INSERT` con el `usuario_id` local confirmado y el `sub` recibido por el canal privado. No deduzcas la relación desde carnet, correo ni nombre, no importes el listado privado al repositorio y no cambies `sub_idp`, la escuela ni el historial existentes. No se crea ningún vínculo automáticamente.
+La relación `campus_identity_links` vincula `(issuer, subject)` a `usuarios.id`. La aplicación solo tiene permiso de lectura directa; la segunda migración concede `EXECUTE` sobre una función restringida que puede vincular automáticamente una cuenta activa `DOCENTE_ASESOR` cuando el correo `@ues.edu.sv` viene verificado tanto por el ID token/UserInfo, coincide de forma única y el usuario aún no tiene ningún vínculo. La función nunca reemplaza vínculos existentes. No cambies `sub_idp`, la escuela ni el historial existentes.
 
-Solo están habilitados los mapeos `ESTUDIANTE → ESTUDIANTE` y `DIRECTOR_ESCUELA → DIRECTOR`; el usuario local debe tener el rol correspondiente y estar activo. `G06_ADMIN` y `DOCENTE` no otorgan privilegios mientras no se aprueben explícitamente sus mapeos. Las escrituras con cookie requieren `X-CSRF-Token`, que React conserva solo en memoria. El cierre local elimina la sesión compartida y la cookie.
+Están habilitados los mapeos `ESTUDIANTE → ESTUDIANTE`, `DIRECTOR_ESCUELA → DIRECTOR` y `DOCENTE_ASESOR → DOCENTE_ASESOR`; el usuario local debe tener el rol correspondiente y estar activo. `G06_ADMIN` y `DOCENTE` no otorgan privilegios. Las escrituras con cookie requieren `X-CSRF-Token`, que React conserva solo en memoria. El cierre local elimina la sesión compartida y la cookie.
 
 ### Validación pendiente del piloto
 

@@ -94,6 +94,27 @@ function getVerifiedCampusRoles(idTokenClaims, userInfo) {
   return tokenRoles || userInfoRoles || [];
 }
 
+function getVerifiedCampusEmail(idTokenClaims, userInfo) {
+  const tokenEmail = idTokenClaims.email;
+  const userInfoEmail = userInfo.email;
+  const emails = [tokenEmail, userInfoEmail].filter((email) =>
+    typeof email === 'string' && email.trim()
+  );
+  if (emails.length === 0) return null;
+
+  const normalizedEmails = new Set(emails.map((email) => email.trim().toLowerCase()));
+  if (
+    normalizedEmails.size !== 1 ||
+    idTokenClaims.email_verified === false ||
+    userInfo.email_verified === false ||
+    (idTokenClaims.email_verified !== true && userInfo.email_verified !== true)
+  ) {
+    return null;
+  }
+
+  return (userInfoEmail || tokenEmail).trim();
+}
+
 function isTemporaryOidcError(err) {
   return err?.name === 'TypeError' ||
     err?.cause?.code === 'ECONNRESET' ||
@@ -231,6 +252,7 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
     let claims;
     let userInfo;
     let roles;
+    let verifiedEmail;
     try {
       const tokens = await client.authorizationCodeGrant(oidc, callbackUrl, {
         pkceCodeVerifier: transaction.codeVerifier,
@@ -249,6 +271,7 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
         throw new Error('El subject de UserInfo no coincide.');
       }
       roles = getVerifiedCampusRoles(claims, userInfo);
+      verifiedEmail = getVerifiedCampusEmail(claims, userInfo);
     } catch (err) {
       if (err instanceof AppError) throw err;
       if (isTemporaryOidcError(err)) {
@@ -257,7 +280,13 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
       throw new AppError(401, 'ERR_CALLBACK_INVALIDO', 'No se pudo validar la respuesta de autenticación de Campus.');
     }
 
-    const usuario = await getLinkedCampusUser(pool, config.OIDC_ISSUER, claims.sub, roles);
+    const usuario = await getLinkedCampusUser(
+      pool,
+      config.OIDC_ISSUER,
+      claims.sub,
+      roles,
+      verifiedEmail
+    );
     const csrfToken = crypto.randomBytes(32).toString('base64url');
     const newSessionId = crypto.randomBytes(32).toString('base64url');
     const sessionKey = `app:sesion:${newSessionId}`;
@@ -365,5 +394,6 @@ module.exports = {
   consumeTransactionOnce,
   parseCallbackQuery,
   verifyCampusIdToken,
-  getVerifiedCampusRoles
+  getVerifiedCampusRoles,
+  getVerifiedCampusEmail
 };

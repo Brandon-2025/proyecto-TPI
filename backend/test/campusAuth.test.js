@@ -8,7 +8,8 @@ const {
   consumeTransactionOnce,
   parseCallbackQuery,
   verifyCampusIdToken,
-  getVerifiedCampusRoles
+  getVerifiedCampusRoles,
+  getVerifiedCampusEmail
 } = require('../src/services/sesion.svc');
 const { createAuthMiddleware } = require('../src/middlewares/authJwtRbac');
 
@@ -126,6 +127,13 @@ test('Campus role mapping requires a local role match and never elevates unappro
     ['DIRECTOR_ESCUELA']
   );
   assert.equal(director.rol, 'DIRECTOR');
+  const docente = await getLinkedCampusUser(
+    createPool({ ...usuario, rol: 'DOCENTE_ASESOR' }),
+    config.OIDC_ISSUER,
+    'docente-sub',
+    ['DOCENTE_ASESOR']
+  );
+  assert.equal(docente.rol, 'DOCENTE_ASESOR');
   await assert.rejects(
     getLinkedCampusUser(pool, config.OIDC_ISSUER, 'sub-1', ['G06_ADMIN']),
     (err) => err instanceof AppError && err.status === 403
@@ -141,6 +149,64 @@ test('Campus role mapping requires a local role match and never elevates unappro
   await assert.rejects(
     getLinkedCampusUser(createPool({ ...usuario, activo: false }), config.OIDC_ISSUER, 'inactive-sub', ['ESTUDIANTE']),
     (err) => err instanceof AppError && err.status === 403
+  );
+});
+
+test('only matching, explicitly verified email claims can be used for automatic linking', () => {
+  assert.equal(
+    getVerifiedCampusEmail(
+      { email: 'CS23027@ues.edu.sv', email_verified: true },
+      { email: 'cs23027@ues.edu.sv', email_verified: true }
+    ),
+    'cs23027@ues.edu.sv'
+  );
+  assert.equal(
+    getVerifiedCampusEmail(
+      { email: 'CS23027@ues.edu.sv', email_verified: false },
+      { email: 'CS23027@ues.edu.sv', email_verified: true }
+    ),
+    null
+  );
+  assert.equal(
+    getVerifiedCampusEmail(
+      { email: 'other@ues.edu.sv', email_verified: true },
+      { email: 'CS23027@ues.edu.sv', email_verified: true }
+    ),
+    null
+  );
+  assert.equal(getVerifiedCampusEmail({}, { email: 'CS23027@ues.edu.sv' }), null);
+});
+
+test('an unlinked docente is auto-linked only through the restricted verified-email database function', async () => {
+  let linked = false;
+  const docente = { ...usuario, id: 4, rol: 'DOCENTE_ASESOR' };
+  const calls = [];
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes('FROM campus_identity_links l')) {
+        return { rows: linked ? [docente] : [] };
+      }
+      if (sql.includes('link_verified_docente_campus_identity')) {
+        linked = true;
+        return { rows: [{ usuario_id: 4 }] };
+      }
+      throw new Error('Unexpected database query in auto-link test.');
+    }
+  };
+
+  const result = await getLinkedCampusUser(
+    pool,
+    config.OIDC_ISSUER,
+    'verified-docente-sub',
+    ['DOCENTE_ASESOR'],
+    'CS23027@ues.edu.sv'
+  );
+  assert.equal(result.id, 4);
+  assert.equal(calls.filter((call) => call.sql.includes('link_verified_docente_campus_identity')).length, 1);
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes('link_verified_docente_campus_identity')).params,
+    [config.OIDC_ISSUER, 'verified-docente-sub', 'CS23027@ues.edu.sv']
   );
 });
 
