@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import AlertBanner from '../components/AlertBanner';
 
 export default function AsignacionAsesorPage({ isOnline, onNodoUpdate }) {
-  const [data, setData] = useState({ periodo: null, grupos: [], docentes: [] });
+  const [data, setData] = useState({ periodo: null, grupos: [], docentes: [], fuenteCarga: 'STUB' });
   const [seleccionDocente, setSeleccionDocente] = useState({});
   const [cargando, setCargando] = useState(true);
   const [enviandoId, setEnviandoId] = useState(null);
@@ -79,6 +79,9 @@ export default function AsignacionAsesorPage({ isOnline, onNodoUpdate }) {
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
         <h3 className="text-xs font-bold uppercase text-slate-500 mb-3">
           Disponibilidad Docente en Escuela (Carga Académica INT-06)
+          <span className="ml-2 normal-case font-semibold text-slate-400">
+            Fuente: {data.fuenteCarga === 'GRUPO_08' ? 'Grupo 08 en vivo' : 'Stub local'}
+          </span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           {data.docentes.map((d) => (
@@ -91,13 +94,15 @@ export default function AsignacionAsesorPage({ isOnline, onNodoUpdate }) {
               <div className="font-mono font-bold text-slate-800">{d.codigo}</div>
               <div className="font-semibold text-slate-900 truncate">{d.nombre}</div>
               <div className="mt-1 text-slate-600">
-                Carga: <strong>{d.horasClase !== null ? `${d.horasClase}h / 14h` : '≥ 14h (No elegible)'}</strong>
+                Carga: <strong>{d.horasClase !== null ? `${d.horasClase}h / 14h` : 'Sin dato de Grupo 08'}</strong>
               </div>
               <div className="mt-1">
                 {d.ya_asignado ? (
                   <span className="px-2 py-0.5 rounded bg-amber-200 text-amber-900 font-bold">Ya tiene grupo (RN-06)</span>
                 ) : d.disponible ? (
                   <span className="px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 font-bold">Disponible</span>
+                ) : d.horasClase === null ? (
+                  <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">Sin dato de carga</span>
                 ) : (
                   <span className="px-2 py-0.5 rounded bg-red-200 text-red-900 font-bold">Carga excedida (RN-07)</span>
                 )}

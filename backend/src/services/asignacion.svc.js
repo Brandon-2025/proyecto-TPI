@@ -36,10 +36,6 @@ function createAsignacionService(pool, externos) {
       [periodo.id, usuario.escuela_id]
     );
 
-    // Consultar INT-06 (< 14 horas de clase)
-    const elegiblesExternos = await externos.consultarDocentesElegibles(usuario.escuela_id, 14);
-    const mapaCarga = new Map(elegiblesExternos.map((d) => [d.codigo, d]));
-
     // Docentes locales activos de la misma escuela sin grupo asignado en el período (RN-06)
     const docentesRes = await pool.query(
       `SELECT u.id, u.identificador_institucional AS codigo, u.nombre_completo AS nombre, u.correo, u.rol,
@@ -56,6 +52,14 @@ function createAsignacionService(pool, externos) {
        ORDER BY u.nombre_completo ASC`,
       [periodo.id, usuario.escuela_id]
     );
+
+    // Consultar Grupo 08 por los identificadores locales que el endpoint acepta.
+    const elegiblesExternos = await externos.consultarDocentesElegibles(
+      usuario.escuela_id,
+      14,
+      docentesRes.rows.map((docente) => docente.codigo)
+    );
+    const mapaCarga = new Map(elegiblesExternos.map((d) => [d.codigo, d]));
 
     const docentes = docentesRes.rows.map((d) => {
       const carga = mapaCarga.get(d.codigo);
@@ -79,7 +83,8 @@ function createAsignacionService(pool, externos) {
     return {
       periodo,
       grupos: gruposRes.rows,
-      docentes
+      docentes,
+      fuenteCarga: externos.fuenteCarga || 'STUB'
     };
   }
 
@@ -154,7 +159,7 @@ function createAsignacionService(pool, externos) {
       }
 
       // RN-07: Validar carga horaria < 14 horas en INT-06
-      const elegibles = await externos.consultarDocentesElegibles(grupo.escuela_id, 14);
+      const elegibles = await externos.consultarDocentesElegibles(grupo.escuela_id, 14, [docente.codigo]);
       const matchCarga = elegibles.find((d) => d.codigo === docente.codigo);
       if (!matchCarga || !matchCarga.puedeAsesorarNuevaTesis || matchCarga.horasClase >= 14) {
         throw new AppError(

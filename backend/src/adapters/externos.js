@@ -74,7 +74,7 @@ function createExternosAdapter(config) {
     }
   }
 
-  async function consultarDocentesElegibles(escuelaId, maxHoras = 14) {
+  async function consultarDocentesElegibles(escuelaId, maxHoras = 14, identificadoresDocentes = []) {
     try {
       // STUB: llamada intacta al ecosistema de prueba (sin Bearer ni rutas del Grupo 08)
       if (config.EXTERNAL_APIS_MODE === 'STUB') {
@@ -112,35 +112,28 @@ function createExternosAdapter(config) {
         Accept: 'application/json'
       };
 
-      // INT-05: docentes únicos con carga aprobada para el ciclo
-      const ofertaResp = await axios.get(
-        `${baseUrl}/api/v1/integraciones/oferta-academica/${encodeURIComponent(cicloId)}`,
-        { timeout, headers }
-      );
-      const oferta = Array.isArray(ofertaResp.data) ? ofertaResp.data : [];
-      const carnetsUnicos = [...new Set(oferta.map((d) => d.docente_carnet).filter(Boolean))];
+      async function consultarCargaDocente(identificador) {
+        let response;
+        try {
+          response = await axios.get(
+            `${baseUrl}/api/v1/integraciones/docentes/${encodeURIComponent(identificador)}/carga`,
+            { timeout, headers, params: { ciclo_id: cicloId } }
+          );
+        } catch (err) {
+          if (err.response?.status === 404) return null;
+          throw err;
+        }
 
-      if (carnetsUnicos.length === 0) {
-        return [];
-      }
-
-      // INT-04: carga por docente (consultas en paralelo)
-      const respuestasCarga = await Promise.all(
-        carnetsUnicos.map((carnet) =>
-          axios.get(
-            `${baseUrl}/api/v1/integraciones/docentes/${encodeURIComponent(carnet)}/carga?ciclo_id=${encodeURIComponent(cicloId)}`,
-            { timeout, headers }
-          )
-        )
-      );
-
-      const resultado = respuestasCarga.map((resp, index) => {
-        const d = resp.data || {};
+        const d = response.data || {};
         const totalHoras = Number(d.total_horas_aprobadas);
         const regla = d.regla_institucional;
         const topeEfectivo = Number(regla?.tope_efectivo_horas_clase);
         const horasDisponibles = Number(regla?.horas_disponibles_clase);
         if (
+          d.total_horas_aprobadas === null ||
+          d.total_horas_aprobadas === '' ||
+          regla?.tope_efectivo_horas_clase === null ||
+          regla?.horas_disponibles_clase === null ||
           !Number.isFinite(totalHoras) ||
           !Number.isFinite(topeEfectivo) ||
           !Number.isFinite(horasDisponibles) ||
@@ -156,18 +149,50 @@ function createExternosAdapter(config) {
             causa: 'CONTRATO_INVALIDO'
           });
         }
-        const codigoDocente = d.docente.carnet ||
-          d.docente.identificador_institucional ||
-          d.docente.identificador ||
-          d.docente.codigo;
         return {
-          codigo: typeof codigoDocente === 'string' && codigoDocente ? codigoDocente : carnetsUnicos[index],
+          codigo: identificador,
           horasClase: totalHoras,
           topeEfectivoHorasClase: topeEfectivo,
           horasDisponiblesClase: horasDisponibles,
           puedeAsesorarNuevaTesis: regla.puede_asesorar_nueva_tesis
         };
-      });
+      }
+
+      let identificadores = [...new Set(
+        identificadoresDocentes.filter((identificador) =>
+          typeof identificador === 'string' && identificador.trim()
+        ).map((identificador) => identificador.trim())
+      )];
+
+      if (identificadores.length === 0) {
+        const ofertaResp = await axios.get(
+          `${baseUrl}/api/v1/integraciones/oferta-academica/${encodeURIComponent(cicloId)}`,
+          { timeout, headers }
+        );
+        const payload = ofertaResp.data;
+        const oferta = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.oferta)
+            ? payload.oferta
+            : Array.isArray(payload?.data)
+              ? payload.data
+              : null;
+        if (!oferta) {
+          throw new AppError(503, 'ERR_SERVICIO_EXTERNO_NO_DISPONIBLE', 'Respuesta inválida de Carga Académica.', {
+            servicio: 'CARGA_ACADEMICA',
+            causa: 'CONTRATO_INVALIDO'
+          });
+        }
+        identificadores = [...new Set(oferta.map((docente) =>
+          docente.docente_carnet ||
+          docente.carnet_empleado ||
+          docente.docente?.carnet ||
+          docente.docente_identificador
+        ).filter((identificador) => typeof identificador === 'string' && identificador.trim()))];
+      }
+
+      const resultado = (await Promise.all(identificadores.map(consultarCargaDocente)))
+        .filter((docente) => docente !== null);
 
       const elegibles = resultado.filter((docente) =>
         docente.puedeAsesorarNuevaTesis &&
@@ -183,6 +208,7 @@ function createExternosAdapter(config) {
   }
 
   return {
+    fuenteCarga: config.EXTERNAL_APIS_MODE === 'REAL' ? 'GRUPO_08' : 'STUB',
     consultarPersona,
     consultarSolvenciaColecturia,
     consultarSolvenciaBiblioteca,

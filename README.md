@@ -139,10 +139,17 @@ EXTERNAL_TIMEOUT_MS=5000
 
 `CARGA_API_URL` apunta a la raíz del servicio del Grupo 08; con `STUB`, el
 adaptador usa exclusivamente `CARGA_STUB_API_URL` y no envía el token. Cuando
-se autorice activar `REAL`, el adaptador usa Bearer y los recursos:
+se active `REAL`, el adaptador usa Bearer. Para CU-03 consulta directamente la
+carga de cada docente local usando su carnet/código; si no recibe la lista de
+identificadores locales, obtiene primero la oferta académica del ciclo:
 
 * `GET /api/v1/integraciones/oferta-academica/{cicloId}`
 * `GET /api/v1/integraciones/docentes/{identificador}/carga?ciclo_id={cicloId}`
+
+La respuesta de oferta puede ser un arreglo o un objeto con arreglo `oferta` o
+`data`. Un `404 Docente no encontrado` para un identificador local se presenta
+como carga sin dato y no como una carga supuestamente superior al límite. La
+pantalla CU-03 indica si la fuente consultada es Grupo 08 en vivo o el stub local.
 
 La respuesta de carga debe incluir `total_horas_aprobadas`,
 `regla_institucional.tope_efectivo_horas_clase`,

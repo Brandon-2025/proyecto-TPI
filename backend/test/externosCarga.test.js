@@ -11,13 +11,13 @@ const commonConfig = {
   CARGA_CICLO_ACTIVO: '2026-02'
 };
 
-test('real Carga adapter sends Bearer and maps institutional eligibility fields', async () => {
+test('real Carga adapter reads oferta envelope, sends Bearer, and maps eligibility', async () => {
   const originalGet = axios.get;
   const calls = [];
   axios.get = async (url, options) => {
     calls.push({ url, options });
     if (url.endsWith('/oferta-academica/2026-02')) {
-      return { data: [{ docente_carnet: 'D-001' }, { docente_carnet: 'D-002' }] };
+      return { data: { ciclo_id: '2026-02', total_grupos: 2, oferta: [{ docente_carnet: 'D-001' }, { docente_carnet: 'D-002' }] } };
     }
     const carnet = decodeURIComponent(url.split('/docentes/')[1].split('/carga')[0]);
     return {
@@ -39,13 +39,57 @@ test('real Carga adapter sends Bearer and maps institutional eligibility fields'
 
     assert.equal(calls.length, 3);
     assert.equal(calls[0].url, 'https://asignacion.campus.dpdns.org:8443/api/v1/integraciones/oferta-academica/2026-02');
-    assert.equal(calls[1].url, 'https://asignacion.campus.dpdns.org:8443/api/v1/integraciones/docentes/D-001/carga?ciclo_id=2026-02');
+    assert.equal(calls[1].url, 'https://asignacion.campus.dpdns.org:8443/api/v1/integraciones/docentes/D-001/carga');
+    assert.deepEqual(calls[1].options.params, { ciclo_id: '2026-02' });
     assert.ok(calls.every((call) => call.options.headers.Authorization === 'Bearer test-service-token'));
     assert.deepEqual(docentes, [{
       codigo: 'D-001',
       horasClase: 9,
       topeEfectivoHorasClase: 14,
       horasDisponiblesClase: 5,
+      puedeAsesorarNuevaTesis: true
+    }]);
+  } finally {
+    axios.get = originalGet;
+  }
+});
+
+test('real Carga adapter looks up provided local identifiers and treats unknown docentes as unavailable', async () => {
+  const originalGet = axios.get;
+  const calls = [];
+  axios.get = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('/UNKNOWN/')) {
+      const error = new Error('not found');
+      error.response = { status: 404 };
+      throw error;
+    }
+    return {
+      data: {
+        total_horas_aprobadas: 6,
+        regla_institucional: {
+          tope_efectivo_horas_clase: 14,
+          horas_disponibles_clase: 8,
+          puede_asesorar_nueva_tesis: true
+        },
+        docente: { carnet: 'D-003' }
+      }
+    };
+  };
+
+  try {
+    const adapter = createExternosAdapter({ ...commonConfig, EXTERNAL_APIS_MODE: 'REAL' });
+    const docentes = await adapter.consultarDocentesElegibles(1, 14, ['D-003', 'UNKNOWN']);
+
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((call) => call.url.includes('/api/v1/integraciones/docentes/')));
+    assert.ok(calls.every((call) => call.options.headers.Authorization === 'Bearer test-service-token'));
+    assert.ok(calls.every((call) => call.options.params.ciclo_id === '2026-02'));
+    assert.deepEqual(docentes, [{
+      codigo: 'D-003',
+      horasClase: 6,
+      topeEfectivoHorasClase: 14,
+      horasDisponiblesClase: 8,
       puedeAsesorarNuevaTesis: true
     }]);
   } finally {
