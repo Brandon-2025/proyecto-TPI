@@ -1,7 +1,25 @@
 const { createRemoteJWKSet, jwtVerify } = require('jose');
+const crypto = require('node:crypto');
 const { AppError } = require('../utils/errors');
+const { getLinkedCampusUser } = require('../utils/campusIdentity');
 
 let jwksResolver;
+const SESSION_COOKIE_NAME = '__Host-proceso-grado.sid';
+
+function getSessionId(req) {
+  const cookieHeader = req.headers.cookie || '';
+  const cookie = cookieHeader.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`));
+  const value = cookie && cookie.slice(SESSION_COOKIE_NAME.length + 1);
+  return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
+}
+
+function matchesCsrfToken(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  const actualBytes = Buffer.from(actual);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
 
 function getJwks(config) {
   if (!jwksResolver) {
@@ -13,8 +31,79 @@ function getJwks(config) {
 function createAuthMiddleware(config, pool, redis) {
   const jwks = getJwks(config);
 
+  async function loadCookieSession(sessionId) {
+    if (!sessionId) return null;
+
+    let raw;
+    try {
+      raw = await redis.get(`app:sesion:${sessionId}`);
+    } catch (_redisErr) {
+      throw new AppError(
+        503,
+        'ERR_SESIONES_NO_DISPONIBLE',
+        'El almacén de sesiones no está disponible temporalmente. Intente más tarde.'
+      );
+    }
+    if (!raw) return null;
+
+    let session;
+    try {
+      session = JSON.parse(raw);
+    } catch (_err) {
+      await redis.del(`app:sesion:${sessionId}`);
+      return null;
+    }
+    if (
+      session.issuer !== config.OIDC_ISSUER ||
+      typeof session.subject !== 'string' ||
+      !Array.isArray(session.roles) ||
+      typeof session.csrfToken !== 'string'
+    ) {
+      await redis.del(`app:sesion:${sessionId}`);
+      return null;
+    }
+
+    let usuario;
+    try {
+      usuario = await getLinkedCampusUser(pool, session.issuer, session.subject, session.roles);
+    } catch (err) {
+      if (err instanceof AppError && err.status === 403) return null;
+      throw err;
+    }
+    return {
+      tipo: 'USUARIO',
+      exp: null,
+      sessionId,
+      csrfToken: session.csrfToken,
+      usuario
+    };
+  }
+
+  async function getCurrentSession(req) {
+    const auth = await loadCookieSession(getSessionId(req));
+    return auth
+      ? { usuario: auth.usuario, csrfToken: auth.csrfToken }
+      : { usuario: null, csrfToken: null };
+  }
+
   async function requireAuth(req, _res, next) {
     try {
+      const sessionId = getSessionId(req);
+      if (sessionId) {
+        const sessionAuth = await loadCookieSession(sessionId);
+        if (!sessionAuth) {
+          throw new AppError(401, 'ERR_SESION_INVALIDA', 'La sesión local no existe o ya expiró.');
+        }
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+          const csrfHeader = req.headers['x-csrf-token'];
+          if (!matchesCsrfToken(csrfHeader, sessionAuth.csrfToken)) {
+            throw new AppError(403, 'ERR_CSRF_INVALIDO', 'La solicitud no superó la validación CSRF.');
+          }
+        }
+        req.auth = sessionAuth;
+        return next();
+      }
+
       const authHeader = req.headers.authorization || '';
       if (!authHeader.startsWith('Bearer ')) {
         throw new AppError(401, 'ERR_TOKEN_AUSENTE', 'Se requiere un token Bearer institucional.');
@@ -115,7 +204,7 @@ function createAuthMiddleware(config, pool, redis) {
     };
   }
 
-  return { requireAuth, requireRoles };
+  return { requireAuth, requireRoles, getCurrentSession, getSessionId, sessionCookieName: SESSION_COOKIE_NAME };
 }
 
 module.exports = { createAuthMiddleware };

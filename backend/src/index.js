@@ -18,7 +18,7 @@ const { errorHandler, AppError } = require('./utils/errors');
 const config = loadAndValidateEnv();
 
 const app = express();
-app.set('trust proxy', 1);
+app.set('trust proxy', config.TRUST_PROXY.split(',').map((proxy) => proxy.trim()));
 
 // 2. Cabeceras de seguridad HTTP y CORS estricto
 app.use(helmet());

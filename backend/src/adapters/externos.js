@@ -79,7 +79,7 @@ function createExternosAdapter(config) {
       // STUB: llamada intacta al ecosistema de prueba (sin Bearer ni rutas del Grupo 08)
       if (config.EXTERNAL_APIS_MODE === 'STUB') {
         const resp = await axios.get(
-          `${config.CARGA_API_URL}/api/v1/escuelas/${encodeURIComponent(escuelaId)}/docentes-elegibles`,
+          `${config.CARGA_STUB_API_URL}/api/v1/escuelas/${encodeURIComponent(escuelaId)}/docentes-elegibles`,
           { timeout, params: { maxHoras } }
         );
         if (!Array.isArray(resp.data)) {
@@ -137,21 +137,46 @@ function createExternosAdapter(config) {
       const resultado = respuestasCarga.map((resp, index) => {
         const d = resp.data || {};
         const totalHoras = Number(d.total_horas_aprobadas);
-        if (!Number.isFinite(totalHoras)) {
+        const regla = d.regla_institucional;
+        const topeEfectivo = Number(regla?.tope_efectivo_horas_clase);
+        const horasDisponibles = Number(regla?.horas_disponibles_clase);
+        if (
+          !Number.isFinite(totalHoras) ||
+          !Number.isFinite(topeEfectivo) ||
+          !Number.isFinite(horasDisponibles) ||
+          topeEfectivo < 0 ||
+          horasDisponibles < 0 ||
+          typeof regla?.puede_asesorar_nueva_tesis !== 'boolean' ||
+          !d.docente ||
+          typeof d.docente !== 'object' ||
+          Array.isArray(d.docente)
+        ) {
           throw new AppError(503, 'ERR_SERVICIO_EXTERNO_NO_DISPONIBLE', 'Respuesta inválida de Carga Académica.', {
             servicio: 'CARGA_ACADEMICA',
             causa: 'CONTRATO_INVALIDO'
           });
         }
+        const codigoDocente = d.docente.carnet ||
+          d.docente.identificador_institucional ||
+          d.docente.identificador ||
+          d.docente.codigo;
         return {
-          codigo: d.carnet_empleado || carnetsUnicos[index],
-          horasClase: totalHoras
+          codigo: typeof codigoDocente === 'string' && codigoDocente ? codigoDocente : carnetsUnicos[index],
+          horasClase: totalHoras,
+          topeEfectivoHorasClase: topeEfectivo,
+          horasDisponiblesClase: horasDisponibles,
+          puedeAsesorarNuevaTesis: regla.puede_asesorar_nueva_tesis
         };
       });
 
+      const elegibles = resultado.filter((docente) =>
+        docente.puedeAsesorarNuevaTesis &&
+        docente.horasDisponiblesClase > 0 &&
+        docente.horasClase < docente.topeEfectivoHorasClase
+      );
       return maxHoras === undefined
-        ? resultado
-        : resultado.filter((d) => d.horasClase < maxHoras);
+        ? elegibles
+        : elegibles.filter((docente) => docente.horasClase < maxHoras);
     } catch (err) {
       throw mapExternalError('Carga Académica (INT-04/INT-05)', err);
     }

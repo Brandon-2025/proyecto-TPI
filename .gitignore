@@ -1,4 +1,6 @@
 .env
+.secrets/
+*.secret
 node_modules/
 **/node_modules/
 dist/
@@ -18,4 +20,6 @@ nginx/.hgtags
 nginx/certs/
 nginx/conf/
 certs/*.crt
+!certs/campus-ca.crt
+!certs/campus-carga-ca-bundle.crt
 ssl/seminario.key

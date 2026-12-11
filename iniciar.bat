@@ -20,11 +20,8 @@ if not exist "frontend\dist\index.html" (
 )
 
 :: Cargar variables de .env en el entorno de este script
-for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
-    set "line=%%A"
-    if not "!line!"=="" if not "!line:~0,1!"=="#" (
-        set "%%A=%%B"
-    )
+for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do (
+    if not "%%A"=="" set "%%A=%%B"
 )
 
 echo [1/5] Iniciando Stub del Ecosistema Universitario (Puerto 4000)...
@@ -45,12 +42,12 @@ echo [5/5] Iniciando Balanceador Nginx en Puerto 8080...
 if not exist "%~dp0nginx\logs" mkdir "%~dp0nginx\logs"
 if not exist "%~dp0nginx\temp" mkdir "%~dp0nginx\temp"
 start "UES-Nginx-Balanceador-8080" /min "%~dp0nginx\nginx.exe" -p "%~dp0nginx" -c "%~dp0nginx\nginx-windows.conf"
-echo [OK] Nginx iniciado en http://localhost:8080 y http://10.77.6.65:8080
+echo [OK] Nginx iniciado en https://localhost:8080 y https://10.77.6.65:8080
 
 echo ==============================================================================
 echo  CLUSTER ACTIVO:
-echo   - Portal Web y API Balanceada : http://localhost:8080/
-echo   - IP Estatica SoftEther VPN   : http://10.77.6.65:8080/
+echo   - Portal Web y API Balanceada : https://localhost:8080/
+echo   - IP Estatica SoftEther VPN   : https://10.77.6.65:8080/
 echo   - Nodo 1 / Nodo 2 / Nodo 3    : Puertos 3001, 3002, 3003
 echo   - Stub Ecosistema UES         : Puerto 4000
 echo  Para detener todo ejecuta: detener.bat

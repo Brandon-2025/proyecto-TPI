@@ -1,12 +1,21 @@
 const express = require('express');
 const { AppError } = require('../utils/errors');
+const { TRANSACTION_TTL_SECONDS } = require('../services/sesion.svc');
 
 function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0].trim();
+  return req.ip || req.socket?.remoteAddress || '127.0.0.1';
+}
+
+function hasScope(auth, expectedScope) {
+  return typeof auth?.scope === 'string' && auth.scope.split(/\s+/).includes(expectedScope);
+}
+
+function mapExternalCycleToPeriod(cycleId) {
+  const match = /^(\d{4})-(01|02)$/.exec(cycleId);
+  if (!match) {
+    throw new AppError(400, 'ERR_CICLO_INVALIDO', 'ciclo_id debe usar el formato YYYY-01 o YYYY-02.');
   }
-  return req.socket?.remoteAddress || '127.0.0.1';
+  return `PG-${match[1]}-${match[2] === '01' ? 'I' : 'II'}`;
 }
 
 function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
@@ -37,15 +46,50 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
     });
   });
 
-  // --- CU-05: Autenticación y Gestión de Sesión ---
-  router.post('/sesion/login', async (req, res, next) => {
+  // --- CU-05: Autenticación federada y Gestión de Sesión ---
+  router.get('/sesion/campus', async (req, res, next) => {
     try {
-      const data = await services.sesion.iniciarSesion({
-        identificador: req.body?.identificador,
-        password: req.body?.password,
-        ipOrigen: getClientIp(req)
+      const { sessionId, authorizationUrl } = await services.sesion.iniciarSesionCampus(req.hostname);
+      res.set('Cache-Control', 'no-store');
+      res.cookie(authMiddleware.sessionCookieName, sessionId, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: TRANSACTION_TTL_SECONDS * 1000
       });
-      res.status(200).json(data);
+      res.redirect(302, authorizationUrl);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/sesion/callback', async (req, res, next) => {
+    try {
+      const sessionId = authMiddleware.getSessionId(req);
+      const data = await services.sesion.completarInicioCampus({
+        sessionId,
+        callbackQuery: req.originalUrl
+      });
+      res.set('Cache-Control', 'no-store');
+      res.cookie(authMiddleware.sessionCookieName, data.sessionId, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: data.sessionMaxAge
+      });
+      res.redirect(303, '/');
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/sesion/actual', async (req, res, next) => {
+    try {
+      const data = await authMiddleware.getCurrentSession(req);
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ ...data, nodo: config.NODE_ID });
     } catch (err) {
       next(err);
     }
@@ -69,6 +113,14 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
         throw new AppError(403, 'ERR_ROL_NO_AUTORIZADO', 'Endpoint exclusivo para usuarios institucionales.');
       }
       const data = await services.sesion.cerrarSesion(req.auth, getClientIp(req));
+      if (req.auth.sessionId) {
+        res.clearCookie(authMiddleware.sessionCookieName, {
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          path: '/'
+        });
+      }
       res.status(200).json(data);
     } catch (err) {
       next(err);
@@ -249,7 +301,7 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
   // --- INT-05: Consulta M2M de resultado académico por Registro Académico ---
   router.get('/procesos-grado/estudiantes/:carnet', requireAuth, async (req, res, next) => {
     try {
-      const esM2MValido = req.auth.tipo === 'M2M' && req.auth.scope.includes('proceso-grado:read');
+      const esM2MValido = req.auth.tipo === 'M2M' && hasScope(req.auth, 'proceso-grado:read');
       const esAdmin = req.auth.tipo === 'USUARIO' && req.auth.usuario.rol === 'ADMINISTRADOR';
       if (!esM2MValido && !esAdmin) {
         throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'Se requiere scope M2M proceso-grado:read.');
@@ -281,7 +333,75 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
     }
   });
 
+  router.get('/docentes/:identificador/tesis', requireAuth, async (req, res, next) => {
+    try {
+      const esM2MValido = req.auth.tipo === 'M2M' && hasScope(req.auth, 'proceso-grado:read');
+      const esAdmin = req.auth.tipo === 'USUARIO' && req.auth.usuario.rol === 'ADMINISTRADOR';
+      if (!esM2MValido && !esAdmin) {
+        throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'Se requiere scope M2M proceso-grado:read.');
+      }
+
+      const identificador = String(req.params.identificador || '').trim();
+      const cicloId = req.query.ciclo_id;
+      if (!identificador || identificador.length > 255 || typeof cicloId !== 'string') {
+        throw new AppError(400, 'ERR_PARAMETRO_INVALIDO', 'Debe indicar identificador y ciclo_id.');
+      }
+      const codigoPeriodo = mapExternalCycleToPeriod(cicloId);
+      const docenteRes = await pool.query(
+        `SELECT u.id, u.identificador_institucional, u.nombre_completo
+         FROM usuarios u
+         WHERE u.activo = TRUE
+           AND u.rol IN ('DOCENTE_ASESOR', 'COORDINADOR_GENERAL')
+           AND (
+             u.sub_idp = $1
+             OR upper(u.identificador_institucional) = upper($1)
+             OR lower(u.correo) = lower($1)
+             OR EXISTS (
+               SELECT 1 FROM campus_identity_links l
+               WHERE l.usuario_id = u.id AND l.issuer = $2 AND l.subject = $1
+             )
+           )
+         LIMIT 2`,
+        [identificador, config.OIDC_ISSUER]
+      );
+      if (docenteRes.rows.length !== 1) {
+        throw new AppError(404, 'ERR_DOCENTE_NO_ENCONTRADO', 'No se encontró un docente activo para el identificador.');
+      }
+
+      const docente = docenteRes.rows[0];
+      const tesisRes = await pool.query(
+        `SELECT g.id, g.codigo_grupo, g.tema_tentativo, g.estado
+         FROM grupos_trabajo_grado g
+         JOIN periodos_grado p ON p.id = g.periodo_id
+         WHERE g.asesor_id = $1
+           AND p.codigo = $2
+           AND g.estado = 'EN_EJECUCION'
+         ORDER BY g.codigo_grupo`,
+        [docente.id, codigoPeriodo]
+      );
+      const tesis = tesisRes.rows.map((row) => ({
+        id: row.id,
+        codigo: row.codigo_grupo,
+        titulo: row.tema_tentativo,
+        estado: row.estado
+      }));
+
+      res.status(200).json({
+        ciclo_id: cicloId,
+        docente: {
+          identificador: docente.identificador_institucional,
+          nombre: docente.nombre_completo
+        },
+        tesis_activas: tesis.length,
+        total_tesis: tesis.length,
+        tesis
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 
-module.exports = { buildApiRouter };
+module.exports = { buildApiRouter, mapExternalCycleToPeriod };

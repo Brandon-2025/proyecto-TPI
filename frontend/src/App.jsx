@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, clearSessionMemory, registerUnauthorizedHandler } from './api/client';
+import { api, clearSessionMemory, registerUnauthorizedHandler, setCsrfToken } from './api/client';
 import HeaderUes from './components/HeaderUes';
 import LoginPage from './pages/LoginPage';
 import InscripcionPage from './pages/InscripcionPage';
@@ -38,6 +38,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('');
   const [ultimoNodo, setUltimoNodo] = useState(null);
   const [avisoSesion, setAvisoSesion] = useState(null);
+  const [sesionInicializada, setSesionInicializada] = useState(false);
 
   // Cargar configuración en tiempo de ejecución (/config.json sin caché - RNF-07)
   useEffect(() => {
@@ -62,32 +63,38 @@ export default function App() {
   // Interceptor global 401 (expiración o revocación distribuida en Redis)
   useEffect(() => {
     registerUnauthorizedHandler((mensaje) => {
+      clearSessionMemory();
       setUsuario(null);
       setActiveTab('');
       setAvisoSesion(mensaje);
     });
+
+    api.get('/sesion/actual')
+      .then((resp) => {
+        setCsrfToken(resp.data.csrfToken);
+        if (resp.data.usuario) {
+          setUsuario(resp.data.usuario);
+          const tabs = getTabsPorRol(resp.data.usuario.rol);
+          if (tabs.length > 0) setActiveTab(tabs[0].id);
+          setAvisoSesion(null);
+        }
+        setUltimoNodo(resp.data.nodo || null);
+      })
+      .catch((err) => setAvisoSesion(err.mensaje || 'No se pudo consultar la sesión actual.'))
+      .finally(() => setSesionInicializada(true));
   }, []);
 
-  function handleLoginSuccess(userObj, nodo) {
-    setAvisoSesion(null);
-    setUsuario(userObj);
-    if (nodo) setUltimoNodo(nodo);
-    const tabs = getTabsPorRol(userObj.rol);
-    if (tabs.length > 0) {
-      setActiveTab(tabs[0].id);
-    }
-  }
-
   async function handleLogout() {
+    let logoutMessage = 'Sesión cerrada correctamente en todos los nodos.';
     try {
       await api.post('/sesion/cierre');
-    } catch (_) {
-      // Incluso si falla la red, purgar memoria local
+    } catch (err) {
+      logoutMessage = err.mensaje || 'No se pudo confirmar el cierre de sesión en el servidor.';
     } finally {
       clearSessionMemory();
       setUsuario(null);
       setActiveTab('');
-      setAvisoSesion('Sesión cerrada correctamente y revocada en el clúster.');
+      setAvisoSesion(logoutMessage);
     }
   }
 
@@ -113,8 +120,10 @@ export default function App() {
       )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
-        {!usuario ? (
-          <LoginPage onLoginSuccess={handleLoginSuccess} avisoExterno={avisoSesion} isOnline={isOnline} />
+        {!sesionInicializada ? (
+          <div className="text-center text-sm text-slate-500 py-12">Consultando sesión...</div>
+        ) : !usuario ? (
+          <LoginPage avisoExterno={avisoSesion} isOnline={isOnline} />
         ) : (
           <>
             {activeTab === 'inscripcion' && (

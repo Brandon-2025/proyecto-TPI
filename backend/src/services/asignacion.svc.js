@@ -38,7 +38,7 @@ function createAsignacionService(pool, externos) {
 
     // Consultar INT-06 (< 14 horas de clase)
     const elegiblesExternos = await externos.consultarDocentesElegibles(usuario.escuela_id, 14);
-    const mapaHoras = new Map(elegiblesExternos.map((d) => [d.codigo, d.horasClase]));
+    const mapaCarga = new Map(elegiblesExternos.map((d) => [d.codigo, d]));
 
     // Docentes locales activos de la misma escuela sin grupo asignado en el período (RN-06)
     const docentesRes = await pool.query(
@@ -58,12 +58,21 @@ function createAsignacionService(pool, externos) {
     );
 
     const docentes = docentesRes.rows.map((d) => {
-      const horasClase = mapaHoras.has(d.codigo) ? mapaHoras.get(d.codigo) : null;
+      const carga = mapaCarga.get(d.codigo);
+      const horasClase = carga?.horasClase ?? null;
+      const elegiblePorCarga = Boolean(
+        carga &&
+        carga.puedeAsesorarNuevaTesis &&
+        horasClase < 14
+      );
       return {
         ...d,
         horasClase,
-        elegiblePorCarga: horasClase !== null && horasClase < 14,
-        disponible: !d.ya_asignado && horasClase !== null && horasClase < 14
+        horasDisponiblesClase: carga?.horasDisponiblesClase ?? null,
+        topeEfectivoHorasClase: carga?.topeEfectivoHorasClase ?? null,
+        puedeAsesorarNuevaTesis: carga?.puedeAsesorarNuevaTesis ?? false,
+        elegiblePorCarga,
+        disponible: !d.ya_asignado && elegiblePorCarga
       };
     });
 
@@ -147,7 +156,7 @@ function createAsignacionService(pool, externos) {
       // RN-07: Validar carga horaria < 14 horas en INT-06
       const elegibles = await externos.consultarDocentesElegibles(grupo.escuela_id, 14);
       const matchCarga = elegibles.find((d) => d.codigo === docente.codigo);
-      if (!matchCarga || matchCarga.horasClase >= 14) {
+      if (!matchCarga || !matchCarga.puedeAsesorarNuevaTesis || matchCarga.horasClase >= 14) {
         throw new AppError(
           422,
           'ERR_CARGA_HORARIA_EXCEDIDA',

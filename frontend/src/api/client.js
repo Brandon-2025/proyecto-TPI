@@ -1,19 +1,14 @@
 import axios from 'axios';
 
-// Almacenamiento EXCLUSIVO en memoria RAM (RESTR-05 / RNF-03: prohibido localStorage/sessionStorage para tokens)
-let accessTokenMem = null;
+let csrfTokenMem = null;
 let onUnauthorizedCallback = null;
 
-export function setAccessToken(token) {
-  accessTokenMem = token || null;
-}
-
-export function getAccessToken() {
-  return accessTokenMem;
+export function setCsrfToken(token) {
+  csrfTokenMem = token || null;
 }
 
 export function clearSessionMemory() {
-  accessTokenMem = null;
+  csrfTokenMem = null;
 }
 
 export function registerUnauthorizedHandler(cb) {
@@ -29,8 +24,8 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  if (accessTokenMem) {
-    config.headers.Authorization = `Bearer ${accessTokenMem}`;
+  if (csrfTokenMem && !['get', 'head', 'options'].includes((config.method || 'get').toLowerCase())) {
+    config.headers['X-CSRF-Token'] = csrfTokenMem;
   }
   return config;
 });

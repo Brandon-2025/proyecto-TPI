@@ -16,12 +16,12 @@ Esta guía establece los pasos necesarios para que los **4 integrantes del Grupo
 
 Cada integrante debe utilizar exclusivamente la IP estática asignada por el coordinador dentro del rango de servidores/nodos (`2` a `99`) para evitar colisiones ARP:
 
-| Rol en el Equipo | IP Estática Asignada | Función / Servicio Principal | Puerto Expuesto | 
-| ----- | ----- | ----- | ----- | 
-| **Integrante 1 (Coordinador)** | `10.77.6.60` | Balanceador de Carga (Nginx) + Clúster Base | `8080` (HTTP) | 
-| **Integrante 2** | `10.77.6.61` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3001` / Cliente | 
-| **Integrante 3** | `10.77.6.62` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3002` / Cliente | 
-| **Integrante 4** | `10.77.6.63` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3003` / Cliente | 
+| Rol en el Equipo | IP Estática Asignada | Función / Servicio Principal | Puerto Expuesto |
+| ----- | ----- | ----- | ----- |
+| **Integrante 1 (Coordinador)** | `10.77.6.65` | Balanceador de Carga (Nginx) + Clúster Base | `8080` (HTTPS) |
+| **Integrante 2** | `10.77.6.61` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3001` / Cliente |
+| **Integrante 3** | `10.77.6.62` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3002` / Cliente |
+| **Integrante 4** | `10.77.6.63` *(o asignada)* | Nodo de Desarrollo / Pruebas de Integración | `3003` / Cliente |
 
 ## 2. Configuración del Cliente SoftEther VPN
 
@@ -98,11 +98,10 @@ Una vez conectado a `HUB_GRUPO6`, ejecutar en CMD para validar que la configurac
    
    ```
 
-2. **Comprobar acceso al balanceador del Grupo 06 (`10.77.6.60:8080`):**
+2. **Comprobar acceso al balanceador del Grupo 06 (`10.77.6.65:8080`):**
 
    ```
-   curl -i http://10.77.6.60:8080/api/v1/health
-   
+   curl -i https://10.77.6.65:8080/api/v1/health
    ```
 
    *Debe responder `HTTP/1.1 200 OK` y mostrar el encabezado `X-Nodo-Id`.*
@@ -110,7 +109,7 @@ Una vez conectado a `HUB_GRUPO6`, ejecutar en CMD para validar que la configurac
 3. **Comprobar Split-Tunneling (Internet + VPN simultáneos):**
 
    ```
-   ping -n 2 10.77.6.60 && ping -n 2 8.8.8.8
+   ping -n 2 10.77.6.65 && ping -n 2 8.8.8.8
    
    ```
 
@@ -130,25 +129,74 @@ COLECTURIA_API_URL=http://10.77.X.Y:PUERTO
 BIBLIOTECA_API_URL=http://10.77.X.Y:PUERTO
 
 # Carga Académica (Grupo 08)
-EXTERNAL_APIS_MODE=REAL
-CARGA_API_URL=https://10.77.8.10:9443
-CARGA_API_TOKEN=<token_M2M_entregado_por_el_grupo_08>
-CARGA_CICLO_ACTIVO=01-2026
+EXTERNAL_APIS_MODE=STUB
+CARGA_API_URL=https://asignacion.campus.dpdns.org:8443
+CARGA_STUB_API_URL=http://127.0.0.1:4000
+CARGA_API_TOKEN=<guardar_solo_en_.env_local>
+CARGA_CICLO_ACTIVO=2026-02
 EXTERNAL_TIMEOUT_MS=5000
 ```
 
-Para Carga Académica, `CARGA_API_URL` debe apuntar a la raíz del servicio o a
-`/api/v1/integraciones`; el adaptador usa estos recursos del Grupo 08:
+`CARGA_API_URL` apunta a la raíz del servicio del Grupo 08; con `STUB`, el
+adaptador usa exclusivamente `CARGA_STUB_API_URL` y no envía el token. Cuando
+se autorice activar `REAL`, el adaptador usa Bearer y los recursos:
 
 * `GET /api/v1/integraciones/oferta-academica/{cicloId}`
-* `GET /api/v1/integraciones/docentes/{carnet}/carga?ciclo_id={cicloId}`
+* `GET /api/v1/integraciones/docentes/{identificador}/carga?ciclo_id={cicloId}`
 
-El servicio debe aceptar el token Bearer configurado en `CARGA_API_TOKEN`, escuchar
-en `0.0.0.0:<puerto>`, permitir el acceso desde la red VPN y tener un certificado
-válido para la IP o el nombre utilizado en `CARGA_API_URL`. Cuando el entorno usa
-Docker, el certificado de Grupo 08 debe estar en `certs/carga-g08.crt`.
+La respuesta de carga debe incluir `total_horas_aprobadas`,
+`regla_institucional.tope_efectivo_horas_clase`,
+`regla_institucional.horas_disponibles_clase`,
+`regla_institucional.puede_asesorar_nueva_tesis` y un objeto `docente`.
+El adaptador usa esos campos para aplicar la elegibilidad junto al límite local
+de 14 horas. El token de Grupo 08 se guarda solo en `.env` local, nunca en los
+archivos de ejemplo ni en Git.
+
+El endpoint M2M para que Grupo 08 consulte nuestras tesis activas es
+`GET /api/v1/docentes/{identificador}/tesis?ciclo_id=2026-02`, con
+`Authorization: Bearer <JWT-M2M>` y scope `proceso-grado:read`. Acepta UUID del
+IdP, carnet o correo para docentes activos. El ciclo externo `2026-02` se mapea
+al período local `PG-2026-II`. Responde `docente`, `tesis_activas`,
+`total_tesis` y un arreglo `tesis`.
+
+El JWT entrante debe ser emitido por el IdP configurado en `IDP_ISSUER_URL`,
+tener audiencia `IDP_AUDIENCE`, `jti`, `client_id`, carecer de `sub` y contener
+el scope exacto `proceso-grado:read`. El endpoint no acepta `X-API-Key`.
+`CARGA_API_TOKEN` es independiente: sirve al Grupo 06 para llamar a Grupo 08,
+no para que Grupo 08 se autentique contra esta API.
+
+El host DNS de Grupo 08 y `seminario.campus.dpdns.org:8443` presentan un
+certificado público Let's Encrypt válido; no requieren `certs/carga-g08.crt`.
+Ese archivo es el certificado autofirmado del endpoint interno `10.77.8.10`
+(SAN `localhost` y `10.77.8.10`), no del nombre DNS público. `ssl/seminario.crt`
+es un certificado local de desarrollo para `localhost`/el equipo y tampoco
+corresponde a `seminario.campus.dpdns.org`.
 
 Tras modificar el `.env`, reiniciar el entorno local ejecutando `detener.bat` seguido de `iniciar.bat`.
+
+## Inicio de sesión humano con Campus
+
+El inicio de sesión usa Authorization Code con PKCE S256, `state` y `nonce`. React solo recibe el perfil local; los tokens OIDC permanecen en Express. La sesión opaca vive en Redis compartido y se entrega en una cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Los nodos deben compartir la misma base PostgreSQL, Redis y configuración OIDC.
+
+Configura `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI`, `OIDC_TOKEN_ENDPOINT_AUTH_METHOD`, `OIDC_SCOPE`, `OIDC_CLIENT_SECRET_FILE` y `NODE_EXTRA_CA_CERTS` en cada proceso Express. El hostname de `OIDC_REDIRECT_URI` debe ser el mismo hostname que usa el navegador para abrir la aplicación: la cookie de transacción `__Host-` no se comparte entre un nombre DNS y una IP. Usa, por ejemplo, `https://10.77.6.65:8080/api/v1/sesion/callback` cuando se acceda por esa IP, o `https://seminario.campus.dpdns.org:8443/api/v1/sesion/callback` cuando se acceda por ese dominio y puerto. Registra en el IdP la URI exacta configurada. El backend ahora rechaza el inicio antes de redirigir si los hostnames no coinciden. Guarda el secreto fuera del repositorio y limita su lectura al proceso del backend. La CA se instala desde `certs/campus-ca.crt`; el bundle `certs/campus-carga-ca-bundle.crt` conserva también la CA existente de Carga Académica. `NODE_EXTRA_CA_CERTS` debe apuntar a ese bundle antes de iniciar Node. El navegador debe confiar tanto en la CA de Campus como en el certificado HTTPS de la aplicación. La CA de Campus vence el 23 de diciembre de 2026 a las 05:13 UTC; reemplázala con el material vigente después de esa fecha y actualiza el bundle. No desactives la validación TLS.
+
+En Docker, define `OIDC_CLIENT_SECRET_HOST_PATH` como la ruta local restringida del secreto y `OIDC_CA_BUNDLE_HOST_PATH` como la ruta del bundle. Compose los monta como solo lectura dentro de los tres nodos. El Compose incluido sirve HTTP en el puerto 8080 y no satisface el callback HTTPS ni el atributo `Secure`; el piloto requiere la configuración TLS de `nginx/nginx-windows.conf` o un proxy HTTPS equivalente. `TRUST_PROXY` debe enumerar únicamente el proxy conocido (por defecto `loopback`, válido para Nginx nativo en la misma máquina).
+
+Ejecuta las pruebas sintéticas con `cd backend; npm test` y compila la interfaz con `cd frontend; npm run build`. Las pruebas usan claves y respuestas OIDC generadas localmente; no contactan Campus ni sustituyen la prueba real de VPN.
+
+Aplica la migración aditiva con una cuenta de migración antes de iniciar el login:
+
+```powershell
+docker compose exec -T postgres psql -U migrador -d proceso_grado -v ON_ERROR_STOP=1 -f /migrations/20261210_campus_identity_links.sql
+```
+
+La relación `campus_identity_links` vincula `(issuer, subject)` a `usuarios.id`; la aplicación solo tiene permiso de lectura. Una persona autorizada debe confirmar la identidad local y ejecutar el `INSERT` con el `usuario_id` local confirmado y el `sub` recibido por el canal privado. No deduzcas la relación desde carnet, correo ni nombre, no importes el listado privado al repositorio y no cambies `sub_idp`, la escuela ni el historial existentes. No se crea ningún vínculo automáticamente.
+
+Solo están habilitados los mapeos `ESTUDIANTE → ESTUDIANTE` y `DIRECTOR_ESCUELA → DIRECTOR`; el usuario local debe tener el rol correspondiente y estar activo. `G06_ADMIN` y `DOCENTE` no otorgan privilegios mientras no se aprueben explícitamente sus mapeos. Las escrituras con cookie requieren `X-CSRF-Token`, que React conserva solo en memoria. El cierre local elimina la sesión compartida y la cookie.
+
+### Validación pendiente del piloto
+
+La integración se puede verificar localmente con mocks y pruebas automatizadas; estas no prueban una autorización real de Campus. Desde la VPN aún deben probarse discovery/JWKS con la CA desde cada nodo, el ida y vuelta completo, callback entre nodos, persistencia de sesión tras conmutación, las cuentas activadas, los 403 de roles cruzados y los límites de escuela/grupo. El callback debe llegar a Express y no generar entradas de acceso con su query; ambas configuraciones Nginx desactivan el access log y los reintentos para esa ruta.
 
 ## 7. Solución de Problemas Frecuentes
 
