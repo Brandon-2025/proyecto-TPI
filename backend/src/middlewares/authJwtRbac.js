@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const { AppError } = require('../utils/errors');
 const { getLinkedCampusUser } = require('../utils/campusIdentity');
 
-let jwksResolver;
+const jwksResolvers = new Map();
 const SESSION_COOKIE_NAME = '__Host-proceso-grado.sid';
 
 function getSessionId(req) {
@@ -22,10 +22,10 @@ function matchesCsrfToken(actual, expected) {
 }
 
 function getJwks(config) {
-  if (!jwksResolver) {
-    jwksResolver = createRemoteJWKSet(new URL(config.IDP_JWKS_URL));
+  if (!jwksResolvers.has(config.IDP_JWKS_URL)) {
+    jwksResolvers.set(config.IDP_JWKS_URL, createRemoteJWKSet(new URL(config.IDP_JWKS_URL)));
   }
-  return jwksResolver;
+  return jwksResolvers.get(config.IDP_JWKS_URL);
 }
 
 function createAuthMiddleware(config, pool, redis) {
@@ -127,7 +127,7 @@ function createAuthMiddleware(config, pool, redis) {
         throw new AppError(401, code, 'La sesión institucional es inválida o ha expirado.');
       }
 
-      if (!payload.jti) {
+      if (typeof payload.jti !== 'string' || !payload.jti) {
         throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token no contiene identificador único (jti).');
       }
 
@@ -147,16 +147,40 @@ function createAuthMiddleware(config, pool, redis) {
         throw new AppError(401, 'ERR_TOKEN_REVOCADO', 'La sesión fue cerrada explícitamente.');
       }
 
-      // Token M2M (client_credentials) para INT-05
-      if (payload.client_id && !payload.sub) {
+      // Service tokens are identified by their client-only form or service scope.
+      const hasClientId = Object.prototype.hasOwnProperty.call(payload, 'client_id');
+      const hasSubject = Object.prototype.hasOwnProperty.call(payload, 'sub');
+      const hasServiceScope = typeof payload.scope === 'string' &&
+        payload.scope.split(/\s+/).includes('proceso-grado:read');
+      const configuredM2MClients = [
+        ...(config.M2M_TESIS_CLIENT_IDS || []),
+        ...(config.M2M_RESULTADOS_CLIENT_IDS || [])
+      ];
+      const isConfiguredM2MClient = configuredM2MClients.includes(payload.client_id);
+      if (hasClientId && (!hasSubject || hasServiceScope || isConfiguredM2MClient)) {
+        if (
+          typeof payload.client_id !== 'string' ||
+          !payload.client_id ||
+          hasSubject ||
+          !Number.isInteger(payload.exp) ||
+          typeof payload.scope !== 'string' ||
+          Object.prototype.hasOwnProperty.call(payload, 'role') ||
+          Object.prototype.hasOwnProperty.call(payload, 'roles')
+        ) {
+          throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token de servicio contiene claims inválidos.');
+        }
         req.auth = {
           tipo: 'M2M',
           jti: payload.jti,
           exp: payload.exp,
-          scope: payload.scope || '',
+          scope: payload.scope,
           clientId: payload.client_id
         };
         return next();
+      }
+
+      if (typeof payload.sub !== 'string' || !payload.sub) {
+        throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token no contiene un sujeto válido.');
       }
 
       // Cargar perfil local autorizado desde PostgreSQL

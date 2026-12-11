@@ -10,6 +10,12 @@ function hasScope(auth, expectedScope) {
   return typeof auth?.scope === 'string' && auth.scope.split(/\s+/).includes(expectedScope);
 }
 
+function isAuthorizedM2M(auth, authorizedClientIds) {
+  return auth?.tipo === 'M2M' &&
+    hasScope(auth, 'proceso-grado:read') &&
+    authorizedClientIds.includes(auth.clientId);
+}
+
 function mapExternalCycleToPeriod(cycleId) {
   const match = /^(\d{4})-(01|02)$/.exec(cycleId);
   if (!match) {
@@ -301,10 +307,10 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
   // --- INT-05: Consulta M2M de resultado académico por Registro Académico ---
   router.get('/procesos-grado/estudiantes/:carnet', requireAuth, async (req, res, next) => {
     try {
-      const esM2MValido = req.auth.tipo === 'M2M' && hasScope(req.auth, 'proceso-grado:read');
+      const esM2MValido = isAuthorizedM2M(req.auth, config.M2M_RESULTADOS_CLIENT_IDS || []);
       const esAdmin = req.auth.tipo === 'USUARIO' && req.auth.usuario.rol === 'ADMINISTRADOR';
       if (!esM2MValido && !esAdmin) {
-        throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'Se requiere scope M2M proceso-grado:read.');
+        throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'El cliente no está autorizado para consultar resultados por carnet.');
       }
 
       const carnet = req.params.carnet.trim().toUpperCase();
@@ -335,10 +341,10 @@ function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
 
   router.get('/docentes/:identificador/tesis', requireAuth, async (req, res, next) => {
     try {
-      const esM2MValido = req.auth.tipo === 'M2M' && hasScope(req.auth, 'proceso-grado:read');
+      const esM2MValido = isAuthorizedM2M(req.auth, config.M2M_TESIS_CLIENT_IDS || []);
       const esAdmin = req.auth.tipo === 'USUARIO' && req.auth.usuario.rol === 'ADMINISTRADOR';
       if (!esM2MValido && !esAdmin) {
-        throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'Se requiere scope M2M proceso-grado:read.');
+        throw new AppError(403, 'ERR_SCOPE_INSUFICIENTE', 'El cliente no está autorizado para consultar tesis.');
       }
 
       const identificador = String(req.params.identificador || '').trim();
