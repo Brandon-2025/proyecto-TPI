@@ -8,6 +8,9 @@ const { AppError, errorHandler } = require('../src/utils/errors');
 function createTestApp(auth, pool) {
   const app = express();
   const authMiddleware = {
+    restrictG08Client(_req, _res, next) {
+      next();
+    },
     requireAuth(req, _res, next) {
       req.auth = auth;
       next();

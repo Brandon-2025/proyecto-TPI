@@ -27,6 +27,7 @@ function mapExternalCycleToPeriod(cycleId) {
 function buildApiRouter({ config, pool, redis, authMiddleware, services }) {
   const router = express.Router();
   const { requireAuth, requireRoles } = authMiddleware;
+  router.use(authMiddleware.restrictG08Client);
 
   // Healthcheck público para Nginx y Docker
   router.get('/health', async (_req, res) => {
