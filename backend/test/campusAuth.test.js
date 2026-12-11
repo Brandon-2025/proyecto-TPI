@@ -131,9 +131,13 @@ test('Campus role mapping requires a local role match and never elevates unappro
     createPool({ ...usuario, rol: 'DOCENTE_ASESOR' }),
     config.OIDC_ISSUER,
     'docente-sub',
-    ['DOCENTE_ASESOR']
+    ['DOCENTE']
   );
   assert.equal(docente.rol, 'DOCENTE_ASESOR');
+  await assert.rejects(
+    getLinkedCampusUser(pool, config.OIDC_ISSUER, 'student-sub', ['DOCENTE']),
+    (err) => err instanceof AppError && err.errorCode === 'ERR_ROL_NO_HABILITADO'
+  );
   await assert.rejects(
     getLinkedCampusUser(pool, config.OIDC_ISSUER, 'sub-1', ['G06_ADMIN']),
     (err) => err instanceof AppError && err.status === 403
