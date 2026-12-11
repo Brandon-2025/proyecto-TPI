@@ -25,6 +25,10 @@ const EnvSchema = z.object({
   IDP_JWKS_URL: z.string().url(),
   IDP_CLIENT_ID: z.string().min(1),
   IDP_AUDIENCE: z.string().min(1),
+  M2M_TESIS_CLIENT_IDS: z.string().default('grupo-08-proceso-grado')
+    .transform((value) => value.split(',').map((clientId) => clientId.trim()).filter(Boolean)),
+  M2M_RESULTADOS_CLIENT_IDS: z.string().default('')
+    .transform((value) => value.split(',').map((clientId) => clientId.trim()).filter(Boolean)),
 
   OIDC_ISSUER: z.string().url().refine((value) => value.startsWith('https://'), {
     message: 'OIDC_ISSUER debe usar HTTPS.'

@@ -159,16 +159,36 @@ El adaptador usa esos campos para aplicar la elegibilidad junto al límite local
 de 14 horas. El token de Grupo 08 se guarda solo en `.env` local, nunca en los
 archivos de ejemplo ni en Git.
 
-El endpoint M2M para que Grupo 08 consulte nuestras tesis activas es
-`GET /api/v1/docentes/{identificador}/tesis?ciclo_id=2026-02`, con
-`Authorization: Bearer <JWT-M2M>` y scope `proceso-grado:read`. Acepta UUID del
-IdP, carnet o correo para docentes activos. El ciclo externo `2026-02` se mapea
-al período local `PG-2026-II`. Responde `docente`, `tesis_activas`,
-`total_tesis` y un arreglo `tesis`.
+La API HTTPS de G06 está configurada en `nginx/nginx-windows.conf` como
+`https://10.77.6.65:8080`. La consulta acordada para G08 es
+`GET https://10.77.6.65:8080/api/v1/docentes/{identificador}/tesis?ciclo_id=2026-02`;
+el origen y la confianza de su certificado deben confirmarse desde el entorno
+de G08 antes de la prueba distribuida. Acepta UUID del IdP, carnet o correo
+para docentes activos. El ciclo externo `2026-02` se mapea al período local
+`PG-2026-II`. Responde `docente`, `tesis_activas`, `total_tesis` y un arreglo
+`tesis`.
 
-El JWT entrante debe ser emitido por el IdP configurado en `IDP_ISSUER_URL`,
-tener audiencia `IDP_AUDIENCE`, `jti`, `client_id`, carecer de `sub` y contener
-el scope exacto `proceso-grado:read`. El endpoint no acepta `X-API-Key`.
+Para el despliegue acordado, el validador Bearer M2M usa
+`IDP_ISSUER_URL=https://10.77.1.10:8444`,
+`IDP_JWKS_URL=https://10.77.1.10:8444/.well-known/jwks.json` y
+`IDP_AUDIENCE=proceso-grado-api`. Configura también en cada nodo la CA pública
+de Campus en el bundle indicado por `NODE_EXTRA_CA_CERTS`. Estos valores no
+modifican el flujo humano `OIDC_*`. La lista local de clientes no registra ni
+activa el grant de Campus; el documento de integración indica que el grant real
+y el secreto aún no existen.
+
+El JWT entrante debe usar RS256 y ser emitido por el IdP configurado en
+`IDP_ISSUER_URL`, tener audiencia `IDP_AUDIENCE`, `exp`, `jti`, `client_id` y
+scope tipo cadena; los tokens M2M no pueden contener `sub`, `role` ni `roles`.
+Se verifica revocación en Redis. El scope se compara como elemento completo,
+no como subcadena. El cliente `grupo-08-proceso-grado` solo está autorizado por
+defecto para la ruta de tesis. La ruta
+`GET /api/v1/procesos-grado/estudiantes/{carnet}` rechaza a ese cliente incluso
+con token y scope válidos. Mantén otros consumidores M2M legítimos listándolos
+explícitamente en `M2M_RESULTADOS_CLIENT_IDS`; autoriza consumidores de tesis
+adicionales en `M2M_TESIS_CLIENT_IDS`. Ambas variables son listas separadas por
+comas y se aplican a los tres nodos. El acceso de administrador humano se
+mantiene. El endpoint no acepta `X-API-Key`.
 `CARGA_API_TOKEN` es independiente: sirve al Grupo 06 para llamar a Grupo 08,
 no para que Grupo 08 se autentique contra esta API.
 

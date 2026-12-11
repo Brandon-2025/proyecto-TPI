@@ -19,7 +19,11 @@ function createTestApp(auth, pool) {
     sessionCookieName: 'test-session'
   };
   app.use('/api/v1', buildApiRouter({
-    config: { OIDC_ISSUER: 'https://campus.example.test' },
+    config: {
+      OIDC_ISSUER: 'https://campus.example.test',
+      M2M_TESIS_CLIENT_IDS: ['grupo-08-proceso-grado'],
+      M2M_RESULTADOS_CLIENT_IDS: ['consumidor-resultados-existente']
+    },
     pool,
     redis: {},
     authMiddleware,
@@ -65,7 +69,11 @@ test('M2M thesis endpoint returns active theses for the resolved docente and cyc
       };
     }
   };
-  const server = createTestApp({ tipo: 'M2M', scope: 'proceso-grado:read', clientId: 'grupo-08' }, pool)
+  const server = createTestApp({
+    tipo: 'M2M',
+    scope: 'proceso-grado:read',
+    clientId: 'grupo-08-proceso-grado'
+  }, pool)
     .listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await new Promise((resolve) => server.once('listening', resolve));
@@ -105,4 +113,56 @@ test('M2M thesis endpoint rejects users without the exact read scope', async (t)
   assert.equal(response.status, 403);
   assert.equal(response.body.error_code, 'ERR_SCOPE_INSUFICIENTE');
   assert.equal(queried, false);
+});
+
+test('G08 can query theses but is forbidden from querying results by student ID', async (t) => {
+  let queried = false;
+  const pool = {
+    async query() {
+      queried = true;
+      return { rows: [] };
+    }
+  };
+  const server = createTestApp({
+    tipo: 'M2M',
+    scope: 'proceso-grado:read',
+    clientId: 'grupo-08-proceso-grado'
+  }, pool).listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  const response = await getJson(server, '/api/v1/procesos-grado/estudiantes/AA00000');
+  assert.equal(response.status, 403);
+  assert.equal(response.body.error_code, 'ERR_SCOPE_INSUFICIENTE');
+  assert.equal(queried, false);
+});
+
+test('an explicitly authorized existing M2M client retains results-by-student access', async (t) => {
+  const pool = {
+    async query() {
+      return {
+        rows: [{
+          carnet: 'AA00000',
+          nombre_completo: 'Estudiante Sintetico',
+          codigo_grupo: 'GRP-000042',
+          tema_tentativo: 'Tesis sintetica',
+          estado_grupo: 'EN_EJECUCION',
+          nota_final: null,
+          resultado: null,
+          periodo: 'PG-2026-II'
+        }]
+      };
+    }
+  };
+  const server = createTestApp({
+    tipo: 'M2M',
+    scope: 'other:scope proceso-grado:read',
+    clientId: 'consumidor-resultados-existente'
+  }, pool).listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise((resolve) => server.once('listening', resolve));
+
+  const response = await getJson(server, '/api/v1/procesos-grado/estudiantes/AA00000');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.carnet, 'AA00000');
 });
