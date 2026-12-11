@@ -181,14 +181,16 @@ El JWT entrante debe usar RS256 y ser emitido por el IdP configurado en
 `IDP_ISSUER_URL`, tener audiencia `IDP_AUDIENCE`, `exp`, `jti`, `client_id` y
 scope tipo cadena; los tokens M2M no pueden contener `sub`, `role` ni `roles`.
 Se verifica revocación en Redis. El scope se compara como elemento completo,
-no como subcadena. El cliente `grupo-08-proceso-grado` solo está autorizado por
-defecto para la ruta de tesis. La ruta
-`GET /api/v1/procesos-grado/estudiantes/{carnet}` rechaza a ese cliente incluso
-con token y scope válidos. Mantén otros consumidores M2M legítimos listándolos
-explícitamente en `M2M_RESULTADOS_CLIENT_IDS`; autoriza consumidores de tesis
-adicionales en `M2M_TESIS_CLIENT_IDS`. Ambas variables son listas separadas por
-comas y se aplican a los tres nodos. El acceso de administrador humano se
-mantiene. El endpoint no acepta `X-API-Key`.
+no como subcadena. El cliente `grupo-08-proceso-grado` solo está autorizado
+para `GET /api/v1/docentes/{identificador}/tesis`; una barrera global devuelve
+403 para cualquier otra ruta o método, incluidas rutas públicas como health y
+sesión. También se rechaza explícitamente en
+`GET /api/v1/procesos-grado/estudiantes/{carnet}` incluso con token y scope
+válidos. Mantén otros consumidores M2M legítimos listándolos explícitamente
+en `M2M_RESULTADOS_CLIENT_IDS`; autoriza consumidores de tesis adicionales en
+`M2M_TESIS_CLIENT_IDS`. Ambas variables son listas separadas por comas y se
+aplican a los tres nodos. El acceso de administrador humano se mantiene. El
+endpoint no acepta `X-API-Key`.
 `CARGA_API_TOKEN` es independiente: sirve al Grupo 06 para llamar a Grupo 08,
 no para que Grupo 08 se autentique contra esta API.
 

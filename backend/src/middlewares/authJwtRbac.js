@@ -5,6 +5,8 @@ const { getLinkedCampusUser } = require('../utils/campusIdentity');
 
 const jwksResolvers = new Map();
 const SESSION_COOKIE_NAME = '__Host-proceso-grado.sid';
+const G08_M2M_CLIENT_ID = 'grupo-08-proceso-grado';
+const G08_TESIS_PATH = /^\/api\/v1\/docentes\/[^/]+\/tesis$/;
 
 function getSessionId(req) {
   const cookieHeader = req.headers.cookie || '';
@@ -30,6 +32,41 @@ function getJwks(config) {
 
 function createAuthMiddleware(config, pool, redis) {
   const jwks = getJwks(config);
+
+  async function restrictG08Client(req, _res, next) {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) return next();
+
+    let payload;
+    try {
+      const verified = await jwtVerify(authHeader.slice(7).trim(), jwks, {
+        issuer: config.IDP_ISSUER_URL,
+        audience: config.IDP_AUDIENCE,
+        algorithms: ['RS256']
+      });
+      payload = verified.payload;
+    } catch (_err) {
+      return next();
+    }
+
+    if (payload.client_id !== G08_M2M_CLIENT_ID) return next();
+
+    let pathname;
+    try {
+      pathname = new URL(req.originalUrl, 'http://localhost').pathname;
+    } catch (_err) {
+      pathname = '';
+    }
+
+    if (req.method !== 'GET' || !G08_TESIS_PATH.test(pathname)) {
+      return next(new AppError(
+        403,
+        'ERR_SCOPE_INSUFICIENTE',
+        'El cliente Grupo 08 solo está autorizado para consultar tesis de docentes.'
+      ));
+    }
+    return next();
+  }
 
   async function loadCookieSession(sessionId) {
     if (!sessionId) return null;
@@ -228,7 +265,14 @@ function createAuthMiddleware(config, pool, redis) {
     };
   }
 
-  return { requireAuth, requireRoles, getCurrentSession, getSessionId, sessionCookieName: SESSION_COOKIE_NAME };
+  return {
+    requireAuth,
+    requireRoles,
+    restrictG08Client,
+    getCurrentSession,
+    getSessionId,
+    sessionCookieName: SESSION_COOKIE_NAME
+  };
 }
 
 module.exports = { createAuthMiddleware };
