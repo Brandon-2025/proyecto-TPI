@@ -3,7 +3,8 @@ const { AppError } = require('./errors');
 const CAMPUS_ROLE_MAP = Object.freeze({
   ESTUDIANTE: 'ESTUDIANTE',
   DIRECTOR_ESCUELA: 'DIRECTOR',
-  DOCENTE_ASESOR: 'DOCENTE_ASESOR'
+  DOCENTE_ASESOR: 'DOCENTE_ASESOR',
+  DOCENTE: 'DOCENTE_ASESOR'
 });
 
 async function findLinkedCampusUser(pool, issuer, subject) {

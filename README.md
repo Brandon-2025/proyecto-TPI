@@ -220,7 +220,7 @@ docker compose exec -T postgres psql -U migrador -d proceso_grado -v ON_ERROR_ST
 
 La relación `campus_identity_links` vincula `(issuer, subject)` a `usuarios.id`. La aplicación solo tiene permiso de lectura directa; la segunda migración concede `EXECUTE` sobre una función restringida que puede vincular automáticamente una cuenta activa `DOCENTE_ASESOR` cuando el correo `@ues.edu.sv` viene verificado tanto por el ID token/UserInfo, coincide de forma única y el usuario aún no tiene ningún vínculo. La función nunca reemplaza vínculos existentes. No cambies `sub_idp`, la escuela ni el historial existentes.
 
-Están habilitados los mapeos `ESTUDIANTE → ESTUDIANTE`, `DIRECTOR_ESCUELA → DIRECTOR` y `DOCENTE_ASESOR → DOCENTE_ASESOR`; el usuario local debe tener el rol correspondiente y estar activo. `G06_ADMIN` y `DOCENTE` no otorgan privilegios. Las escrituras con cookie requieren `X-CSRF-Token`, que React conserva solo en memoria. El cierre local elimina la sesión compartida y la cookie.
+Están habilitados los mapeos `ESTUDIANTE → ESTUDIANTE`, `DIRECTOR_ESCUELA → DIRECTOR`, `DOCENTE_ASESOR → DOCENTE_ASESOR` y `DOCENTE → DOCENTE_ASESOR`; el usuario local debe estar activo y tener el rol local correspondiente. El claim `DOCENTE` nunca concede acceso si el perfil enlazado no es `DOCENTE_ASESOR`. `G06_ADMIN` no otorga privilegios. Las escrituras con cookie requieren `X-CSRF-Token`, que React conserva solo en memoria. El cierre local elimina la sesión compartida y la cookie.
 
 ### Validación pendiente del piloto
 
