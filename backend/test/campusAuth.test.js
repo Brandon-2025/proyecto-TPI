@@ -9,7 +9,8 @@ const {
   parseCallbackQuery,
   verifyCampusIdToken,
   getVerifiedCampusRoles,
-  getVerifiedCampusEmail
+  getVerifiedCampusEmail,
+  getCampusIdentityValues
 } = require('../src/services/sesion.svc');
 const { createAuthMiddleware } = require('../src/middlewares/authJwtRbac');
 
@@ -156,11 +157,11 @@ test('Campus role mapping requires a local role match and never elevates unappro
   );
 });
 
-test('only matching, explicitly verified email claims can be used for automatic linking', () => {
+test('email can be used when email_verified is omitted, but explicit false or conflicting emails are rejected', () => {
   assert.equal(
     getVerifiedCampusEmail(
-      { email: 'CS23027@ues.edu.sv', email_verified: true },
-      { email: 'cs23027@ues.edu.sv', email_verified: true }
+      { email: 'CS23027@ues.edu.sv' },
+      { email: 'cs23027@ues.edu.sv' }
     ),
     'cs23027@ues.edu.sv'
   );
@@ -178,10 +179,34 @@ test('only matching, explicitly verified email claims can be used for automatic 
     ),
     null
   );
-  assert.equal(getVerifiedCampusEmail({}, { email: 'CS23027@ues.edu.sv' }), null);
+  assert.equal(getVerifiedCampusEmail({}, { email: 'CS23027@ues.edu.sv' }), 'CS23027@ues.edu.sv');
 });
 
-test('an unlinked docente is auto-linked only through the restricted verified-email database function', async () => {
+test('identity extraction supports email aliases, UES local parts, carnet and formatted sub', () => {
+  assert.deepEqual(
+    getCampusIdentityValues(
+      { sub: 'DOC001', email: 'CS23027@UES.EDU.SV', preferred_username: 'cs23027@ues.edu.sv' },
+      { sub: 'DOC001', upn: 'CS23027@ues.edu.sv', carnet: 'DOC001' }
+    ).sort(),
+    ['cs23027', 'cs23027@ues.edu.sv', 'doc001']
+  );
+  assert.deepEqual(
+    getCampusIdentityValues(
+      { sub: 'subject-uuid', email: 'CS23027@ues.edu.sv', email_verified: false },
+      { sub: 'subject-uuid', preferred_username: 'CS23027@ues.edu.sv' }
+    ),
+    []
+  );
+  assert.deepEqual(
+    getCampusIdentityValues(
+      { sub: 'MO23015@ues.edu.sv' },
+      { sub: 'MO23015@ues.edu.sv' }
+    ).sort(),
+    ['mo23015', 'mo23015@ues.edu.sv']
+  );
+});
+
+test('an unlinked account is auto-linked through the role-scoped identity database function', async () => {
   let linked = false;
   const docente = { ...usuario, id: 4, rol: 'DOCENTE_ASESOR' };
   const calls = [];
@@ -191,7 +216,7 @@ test('an unlinked docente is auto-linked only through the restricted verified-em
       if (sql.includes('FROM campus_identity_links l')) {
         return { rows: linked ? [docente] : [] };
       }
-      if (sql.includes('link_verified_docente_campus_identity')) {
+      if (sql.includes('link_campus_identity_by_claims')) {
         linked = true;
         return { rows: [{ usuario_id: 4 }] };
       }
@@ -203,14 +228,14 @@ test('an unlinked docente is auto-linked only through the restricted verified-em
     pool,
     config.OIDC_ISSUER,
     'verified-docente-sub',
-    ['DOCENTE_ASESOR'],
-    'CS23027@ues.edu.sv'
+    ['DOCENTE'],
+    ['cs23027@ues.edu.sv', 'cs23027']
   );
   assert.equal(result.id, 4);
-  assert.equal(calls.filter((call) => call.sql.includes('link_verified_docente_campus_identity')).length, 1);
+  assert.equal(calls.filter((call) => call.sql.includes('link_campus_identity_by_claims')).length, 1);
   assert.deepEqual(
-    calls.find((call) => call.sql.includes('link_verified_docente_campus_identity')).params,
-    [config.OIDC_ISSUER, 'verified-docente-sub', 'CS23027@ues.edu.sv']
+    calls.find((call) => call.sql.includes('link_campus_identity_by_claims')).params,
+    [config.OIDC_ISSUER, 'verified-docente-sub', ['cs23027@ues.edu.sv', 'cs23027'], ['DOCENTE_ASESOR']]
   );
 });
 
