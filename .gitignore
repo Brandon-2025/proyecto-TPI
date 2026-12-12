@@ -23,3 +23,4 @@ certs/*.crt
 !certs/campus-ca.crt
 !certs/campus-carga-ca-bundle.crt
 ssl/seminario.key
+backup_limpio_funcional.dump
