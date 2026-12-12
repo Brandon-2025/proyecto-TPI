@@ -14,14 +14,14 @@ async function findLinkedCampusUser(pool, issuer, subject) {
             e.codigo AS escuela_codigo, e.nombre AS escuela_nombre
      FROM campus_identity_links l
      JOIN usuarios u ON u.id = l.usuario_id
-     JOIN escuelas e ON e.id = u.escuela_id
+     LEFT JOIN escuelas e ON e.id = u.escuela_id
      WHERE l.issuer = $1 AND l.subject = $2`,
     [issuer, subject]
   );
   return rows;
 }
 
-async function getLinkedCampusUser(pool, issuer, subject, campusRoles, verifiedEmail = null) {
+async function getLinkedCampusUser(pool, issuer, subject, campusRoles, identityValues = []) {
   let rows = await findLinkedCampusUser(pool, issuer, subject);
 
   const rolesLocales = new Set(
@@ -30,21 +30,20 @@ async function getLinkedCampusUser(pool, issuer, subject, campusRoles, verifiedE
       .map((role) => CAMPUS_ROLE_MAP[role])
   );
 
-  if (
-    rows.length === 0 &&
-    rolesLocales.has('DOCENTE_ASESOR') &&
-    typeof verifiedEmail === 'string' &&
-    verifiedEmail
-  ) {
+  if (rows.length === 0 && rolesLocales.size > 0 && identityValues.length > 0) {
     await pool.query(
-      'SELECT public.link_verified_docente_campus_identity($1, $2, $3)',
-      [issuer, subject, verifiedEmail]
+      'SELECT public.link_campus_identity_by_claims($1, $2, $3, $4)',
+      [issuer, subject, identityValues, [...rolesLocales]]
     );
     rows = await findLinkedCampusUser(pool, issuer, subject);
   }
 
   if (rows.length !== 1 || !rows[0].activo) {
     throw new AppError(403, 'ERR_USUARIO_NO_HABILITADO', 'La cuenta local no está vinculada o está inactiva.');
+  }
+
+  if (!rows[0].escuela_id || !rows[0].escuela_codigo) {
+    throw new AppError(403, 'ERR_ESCUELA_NO_HABILITADA', 'La cuenta local no tiene una escuela válida.');
   }
 
   if (!rolesLocales.has(rows[0].rol)) {

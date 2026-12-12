@@ -49,6 +49,7 @@ test('M2M auth requires valid RS256 claims, rejects invalid tokens, and checks r
     IDP_JWKS_URL: `http://127.0.0.1:${jwks.address().port}/.well-known/jwks.json`,
     IDP_AUDIENCE: audience,
     OIDC_ISSUER: issuer,
+    NODE_ID: 'nodo-test',
     M2M_TESIS_CLIENT_IDS: ['grupo-08-proceso-grado'],
     M2M_RESULTADOS_CLIENT_IDS: []
   };
@@ -93,25 +94,102 @@ test('M2M auth requires valid RS256 claims, rejects invalid tokens, and checks r
   assert.equal(human.req.auth.tipo, 'USUARIO');
   assert.equal(human.req.auth.usuario.rol, 'ESTUDIANTE');
 
-  const invalidTokens = [
-    await signServiceToken(signing.privateKey, {}, { expiration: null }),
-    await signServiceToken(signing.privateKey, { jti: 42 }),
-    await signServiceToken(signing.privateKey, { client_id: 42 }),
-    await signServiceToken(signing.privateKey, { sub: 'unexpected-sub' }),
-    await signServiceToken(signing.privateKey, {
-      sub: 'unexpected-sub',
-      scope: 'different:scope'
-    }),
-    await signServiceToken(signing.privateKey, { roles: ['ADMINISTRADOR'] }),
-    await signServiceToken(signing.privateKey, { scope: ['proceso-grado:read'] }),
-    await signServiceToken(signing.privateKey, {}, { expiration: Math.floor(Date.now() / 1000) - 1 }),
-    await signServiceToken(signing.privateKey, {}, { audience: 'another-api' }),
-    await signServiceToken(signing.privateKey, {}, { issuer: 'https://another-issuer.test' }),
-    await signServiceToken(otherSigning.privateKey)
+  const invalidCases = [
+    {
+      token: await signServiceToken(signing.privateKey, {}, { expiration: null }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'exp',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, { jti: 42 }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'jti',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, { client_id: 42 }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'client_id',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, { sub: 'unexpected-sub' }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'sub',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, {
+        sub: 'unexpected-sub',
+        scope: 'different:scope'
+      }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'sub',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, { roles: ['ADMINISTRADOR'] }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'roles',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, { scope: ['proceso-grado:read'] }),
+      code: 'ERR_M2M_CLAIM_INVALID',
+      claim: 'scope',
+      reason: 'missing_or_invalid'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, {}, {
+        expiration: Math.floor(Date.now() / 1000) - 1
+      }),
+      code: 'ERR_JWT_EXPIRED',
+      claim: 'exp',
+      reason: 'token_expired'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, {}, { audience: 'another-api' }),
+      code: 'ERR_JWT_CLAIM_VALIDATION_FAILED',
+      claim: 'aud',
+      reason: 'audience_mismatch'
+    },
+    {
+      token: await signServiceToken(signing.privateKey, {}, {
+        issuer: 'https://another-issuer.test'
+      }),
+      code: 'ERR_JWT_CLAIM_VALIDATION_FAILED',
+      claim: 'iss',
+      reason: 'issuer_mismatch'
+    },
+    {
+      token: await signServiceToken(otherSigning.privateKey),
+      code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
+      claim: undefined,
+      reason: 'signature_invalid'
+    }
   ];
-  for (const token of invalidTokens) {
-    const result = await authenticate(auth, token);
-    assert.equal(result.err.status, 401);
+  const diagnostics = [];
+  const originalWarn = console.warn;
+  console.warn = (line) => diagnostics.push(line);
+  try {
+    for (const testCase of invalidCases) {
+      const result = await authenticate(auth, testCase.token);
+      assert.equal(result.err.status, 401);
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(diagnostics.length, invalidCases.length);
+  for (const [index, line] of diagnostics.entries()) {
+    const record = JSON.parse(line.slice('[AUTH_JWT_REJECTED] '.length));
+    assert.equal(record.node, 'nodo-test');
+    assert.equal(record.event, 'AUTH_JWT_REJECTED');
+    assert.equal(record.code, invalidCases[index].code);
+    assert.equal(record.reason, invalidCases[index].reason);
+    assert.equal(record.claim, invalidCases[index].claim);
+    assert.equal(line.includes(invalidCases[index].token), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(record, 'token'), false);
   }
 
   const noToken = await new Promise((resolve) => auth.requireAuth(

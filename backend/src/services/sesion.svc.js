@@ -95,24 +95,49 @@ function getVerifiedCampusRoles(idTokenClaims, userInfo) {
 }
 
 function getVerifiedCampusEmail(idTokenClaims, userInfo) {
-  const tokenEmail = idTokenClaims.email;
-  const userInfoEmail = userInfo.email;
+  if (idTokenClaims.email_verified === false || userInfo.email_verified === false) return null;
+  const tokenEmail = idTokenClaims.email_verified === false ? null : idTokenClaims.email;
+  const userInfoEmail = userInfo.email_verified === false ? null : userInfo.email;
   const emails = [tokenEmail, userInfoEmail].filter((email) =>
     typeof email === 'string' && email.trim()
   );
   if (emails.length === 0) return null;
 
   const normalizedEmails = new Set(emails.map((email) => email.trim().toLowerCase()));
-  if (
-    normalizedEmails.size !== 1 ||
-    idTokenClaims.email_verified === false ||
-    userInfo.email_verified === false ||
-    (idTokenClaims.email_verified !== true && userInfo.email_verified !== true)
-  ) {
-    return null;
-  }
+  if (normalizedEmails.size !== 1) return null;
 
   return (userInfoEmail || tokenEmail).trim();
+}
+
+function getCampusIdentityValues(idTokenClaims, userInfo) {
+  const identityValues = new Set();
+  const allowEmailAliases = idTokenClaims.email_verified !== false &&
+    userInfo.email_verified !== false;
+  const isCampusEmail = (value) => /^[^@\s]+@ues\.edu\.sv$/i.test(value);
+  const isInstitutionalCode = (value) => /^[a-z]{2,4}\d{2,8}$/i.test(value);
+  const addIdentity = (value, allowEmail = allowEmailAliases) => {
+    if (typeof value !== 'string') return;
+    const normalized = value.trim().toLowerCase();
+    if (!normalized || normalized.length > 255) return;
+    if (isCampusEmail(normalized)) {
+      if (!allowEmail) return;
+      identityValues.add(normalized);
+      identityValues.add(normalized.split('@')[0]);
+    } else if (isInstitutionalCode(normalized)) {
+      identityValues.add(normalized);
+    }
+  };
+
+  for (const claims of [idTokenClaims, userInfo]) {
+    addIdentity(claims.email);
+    addIdentity(claims.preferred_username);
+    addIdentity(claims.upn);
+    addIdentity(claims.carnet);
+    addIdentity(claims.identificador_institucional);
+  }
+  addIdentity(idTokenClaims.sub);
+
+  return [...identityValues];
 }
 
 function isTemporaryOidcError(err) {
@@ -252,7 +277,7 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
     let claims;
     let userInfo;
     let roles;
-    let verifiedEmail;
+    let identityValues;
     try {
       const tokens = await client.authorizationCodeGrant(oidc, callbackUrl, {
         pkceCodeVerifier: transaction.codeVerifier,
@@ -271,7 +296,7 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
         throw new Error('El subject de UserInfo no coincide.');
       }
       roles = getVerifiedCampusRoles(claims, userInfo);
-      verifiedEmail = getVerifiedCampusEmail(claims, userInfo);
+      identityValues = getCampusIdentityValues(claims, userInfo);
     } catch (err) {
       if (err instanceof AppError) throw err;
       if (isTemporaryOidcError(err)) {
@@ -285,7 +310,7 @@ function createSesionService(config, pool, redis, oidcOverride = null) {
       config.OIDC_ISSUER,
       claims.sub,
       roles,
-      verifiedEmail
+      identityValues
     );
     const csrfToken = crypto.randomBytes(32).toString('base64url');
     const newSessionId = crypto.randomBytes(32).toString('base64url');
@@ -395,5 +420,6 @@ module.exports = {
   parseCallbackQuery,
   verifyCampusIdToken,
   getVerifiedCampusRoles,
-  getVerifiedCampusEmail
+  getVerifiedCampusEmail,
+  getCampusIdentityValues
 };

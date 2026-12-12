@@ -7,6 +7,70 @@ const jwksResolvers = new Map();
 const SESSION_COOKIE_NAME = '__Host-proceso-grado.sid';
 const G08_M2M_CLIENT_ID = 'grupo-08-proceso-grado';
 const G08_TESIS_PATH = /^\/api\/v1\/docentes\/[^/]+\/tesis$/;
+const JWT_CLAIMS_FOR_DIAGNOSTICS = new Set(['iss', 'aud', 'exp', 'nbf', 'iat', 'jti', 'client_id', 'scope', 'sub', 'role', 'roles']);
+
+function getJwtFailureReason(error) {
+  switch (error?.code) {
+    case 'ERR_JWT_EXPIRED':
+      return 'token_expired';
+    case 'ERR_JWT_CLAIM_VALIDATION_FAILED':
+      if (error.claim === 'iss') return 'issuer_mismatch';
+      if (error.claim === 'aud') return 'audience_mismatch';
+      if (error.claim === 'exp') return 'expiration_invalid';
+      if (error.claim === 'nbf') return 'token_not_yet_valid';
+      return 'claim_validation_failed';
+    case 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED':
+      return 'signature_invalid';
+    case 'ERR_JWKS_NO_MATCHING_KEY':
+      return 'signing_key_not_found';
+    case 'ERR_JWKS_MULTIPLE_MATCHING_KEYS':
+      return 'signing_key_ambiguous';
+    case 'ERR_JWKS_TIMEOUT':
+      return 'jwks_timeout';
+    case 'ERR_JWKS_INVALID':
+      return 'jwks_invalid';
+    case 'ERR_JOSE_ALG_NOT_ALLOWED':
+      return 'algorithm_not_allowed';
+    case 'ERR_JWT_INVALID':
+    case 'ERR_JWS_INVALID':
+      return 'malformed_token';
+    default:
+      return 'jwt_verification_failed';
+  }
+}
+
+function logJwtRejection(req, config, error, details = {}) {
+  const cause = error?.cause;
+  const claim = details.claim || error?.claim || cause?.claim;
+  const route = typeof req.route?.path === 'string' &&
+    ['/docentes/:identificador/tesis', '/procesos-grado/estudiantes/:carnet'].includes(req.route.path)
+    ? req.route.path
+    : 'other';
+  const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(error.code)
+    ? error.code
+    : 'ERR_JWT_VALIDATION_FAILED';
+  const name = typeof error?.name === 'string' && /^[A-Za-z0-9]{1,80}$/.test(error.name)
+    ? error.name
+    : 'Error';
+  const diagnostic = {
+    event: 'AUTH_JWT_REJECTED',
+    node: config.NODE_ID || 'unknown',
+    method: req.method,
+    route,
+    name,
+    code,
+    reason: details.reason || getJwtFailureReason(error)
+  };
+  if (typeof claim === 'string' && JWT_CLAIMS_FOR_DIAGNOSTICS.has(claim)) {
+    diagnostic.claim = claim;
+  }
+  const causeCode = typeof cause?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(cause.code)
+    ? cause.code
+    : null;
+  if (causeCode) diagnostic.causeCode = causeCode;
+
+  console.warn(`[AUTH_JWT_REJECTED] ${JSON.stringify(diagnostic)}`);
+}
 
 function getSessionId(req) {
   const cookieHeader = req.headers.cookie || '';
@@ -160,11 +224,16 @@ function createAuthMiddleware(config, pool, redis) {
         });
         payload = verified.payload;
       } catch (jwtErr) {
+        logJwtRejection(req, config, jwtErr);
         const code = jwtErr.code === 'ERR_JWT_EXPIRED' ? 'ERR_TOKEN_EXPIRADO' : 'ERR_TOKEN_INVALIDO';
         throw new AppError(401, code, 'La sesión institucional es inválida o ha expirado.');
       }
 
       if (typeof payload.jti !== 'string' || !payload.jti) {
+        logJwtRejection(req, config, {
+          name: 'M2MClaimValidationError',
+          code: 'ERR_M2M_CLAIM_INVALID'
+        }, { claim: 'jti', reason: 'missing_or_invalid' });
         throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token no contiene identificador único (jti).');
       }
 
@@ -195,15 +264,25 @@ function createAuthMiddleware(config, pool, redis) {
       ];
       const isConfiguredM2MClient = configuredM2MClients.includes(payload.client_id);
       if (hasClientId && (!hasSubject || hasServiceScope || isConfiguredM2MClient)) {
-        if (
-          typeof payload.client_id !== 'string' ||
-          !payload.client_id ||
-          hasSubject ||
-          !Number.isInteger(payload.exp) ||
-          typeof payload.scope !== 'string' ||
-          Object.prototype.hasOwnProperty.call(payload, 'role') ||
-          Object.prototype.hasOwnProperty.call(payload, 'roles')
-        ) {
+        let invalidClaim = null;
+        if (typeof payload.client_id !== 'string' || !payload.client_id) {
+          invalidClaim = 'client_id';
+        } else if (hasSubject) {
+          invalidClaim = 'sub';
+        } else if (!Number.isInteger(payload.exp)) {
+          invalidClaim = 'exp';
+        } else if (typeof payload.scope !== 'string') {
+          invalidClaim = 'scope';
+        } else if (Object.prototype.hasOwnProperty.call(payload, 'role')) {
+          invalidClaim = 'role';
+        } else if (Object.prototype.hasOwnProperty.call(payload, 'roles')) {
+          invalidClaim = 'roles';
+        }
+        if (invalidClaim) {
+          logJwtRejection(req, config, {
+            name: 'M2MClaimValidationError',
+            code: 'ERR_M2M_CLAIM_INVALID'
+          }, { claim: invalidClaim, reason: 'missing_or_invalid' });
           throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token de servicio contiene claims inválidos.');
         }
         req.auth = {
@@ -217,6 +296,10 @@ function createAuthMiddleware(config, pool, redis) {
       }
 
       if (typeof payload.sub !== 'string' || !payload.sub) {
+        logJwtRejection(req, config, {
+          name: 'JWTClaimValidationError',
+          code: 'ERR_JWT_CLAIM_VALIDATION_FAILED'
+        }, { claim: 'sub', reason: 'missing_or_invalid' });
         throw new AppError(401, 'ERR_TOKEN_INVALIDO', 'El token no contiene un sujeto válido.');
       }
 
